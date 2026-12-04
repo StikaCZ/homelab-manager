@@ -1,0 +1,578 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Archive, Bell, Clock, HardDrive, Megaphone, Plus, RefreshCw, Server, Settings as SettingsIcon, ShieldCheck } from "lucide-react";
+import { api, errorText, inTauri } from "./api";
+import { HostStatsBar } from "./HostStatsBar";
+import { NightlyBar } from "./NightlyBar";
+import { AlertsBar } from "./AlertsBar";
+import { AddServerDialog } from "./AddServerDialog";
+import { OffsiteCard, OFFSITE_EVERY_SECS } from "./OffsiteCard";
+import { SettingsPage } from "./SettingsPage";
+import { SchedulesPage } from "./SchedulesPage";
+import { DiskPage } from "./DiskPage";
+import { setAddresses } from "./appSettings";
+import { SetupWizard } from "./SetupWizard";
+import { StatusPageSettings } from "./StatusPageSettings";
+import { checkStart, type GuardCheck } from "./memory";
+import { StartGuard } from "./StartGuard";
+import { ServiceCard } from "./ServiceCard";
+import { SecurityPage } from "./SecurityPage";
+import { WeeklySummaryCard } from "./WeeklySummaryCard";
+import { AutoUpdateCard } from "./AutoUpdateCard";
+import { JoinNotifyCard } from "./JoinNotifyCard";
+import { JellyfinStrip } from "./JellyfinStrip";
+import { BrandMark, applyColor, applyTheme } from "./brand";
+import { Welcome } from "./Welcome";
+import { HealthStrip } from "./HealthStrip";
+import { ServicePanel, type PanelTab } from "./ServicePanel";
+import type { Action, AppSettings, ConnectionInfo, Job, Service, Stats } from "./types";
+
+const REFRESH_MS = 5000;
+const STATS_MS = 10000;
+
+type Conn =
+  | { kind: "checking" }
+  | { kind: "ok"; info: ConnectionInfo }
+  | { kind: "error"; message: string };
+
+export default function App() {
+  const [conn, setConn] = useState<Conn>({ kind: "checking" });
+  const [services, setServices] = useState<Service[] | null>(null);
+  const [busy, setBusy] = useState<Record<string, Job>>({});
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const [toast, setToast] = useState<{ text: string; ok: boolean } | null>(null);
+  const [panelFor, setPanelFor] = useState<string | null>(null);
+  const [panelTab, setPanelTab] = useState<PanelTab>("logs");
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [guard, setGuard] = useState<{ id: string; check: GuardCheck } | null>(null);
+  const [page, setPage] = useState<Page>("servers");
+  const [adding, setAdding] = useState(false);
+  const [secScore, setSecScore] = useState<number | null>(() => {
+    const v = localStorage.getItem("homelab.securityScore");
+    return v === null ? null : Number(v);
+  });
+  const [copying, setCopying] = useState(false);
+  const copyingRef = useRef(false);
+  const [nav, setNav] = useState<{ nightlyOn: boolean; nightlyFailed: boolean; alertsOn: boolean } | null>(null);
+  const closePanel = useCallback(() => setPanelFor(null), []);
+  const refreshing = useRef(false);
+  const connRef = useRef(conn);
+  connRef.current = conn;
+
+  const refresh = useCallback(async () => {
+    if (refreshing.current) return;
+    refreshing.current = true;
+    try {
+      setServices(await api.listServices());
+      setUpdatedAt(new Date());
+    } catch (e) {
+      setConn({ kind: "error", message: errorText(e) });
+    } finally {
+      refreshing.current = false;
+    }
+  }, []);
+
+  /** `quiet` retries keep the error banner up instead of flashing "Connecting…". */
+  const connect = useCallback(
+    async (quiet = false) => {
+      if (!quiet) setConn({ kind: "checking" });
+      try {
+        const info = await api.checkConnection();
+        setConn({ kind: "ok", info });
+        await refresh();
+      } catch (e) {
+        setConn({ kind: "error", message: errorText(e) });
+      }
+    },
+    [refresh],
+  );
+
+  // Connect once, then poll while the window is visible.
+  // While disconnected, keep quietly retrying the connection instead.
+  useEffect(() => {
+    connect();
+    const t = setInterval(() => {
+      if (document.hidden) return;
+      if (connRef.current.kind === "error") connect(true);
+      else refresh();
+    }, REFRESH_MS);
+    return () => clearInterval(t);
+  }, [connect, refresh]);
+
+  // Resource stats: a slower loop (each sample takes ~2 s on the server).
+  // Failures are ignored here; the main loop already reports connection trouble.
+  const connected = conn.kind === "ok";
+  useEffect(() => {
+    if (!connected) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      if (!document.hidden) {
+        try {
+          const s = await api.getStats();
+          if (!stopped) setStats(s);
+        } catch {
+          /* shown by the main loop */
+        }
+      }
+      if (!stopped) timer = setTimeout(tick, STATS_MS);
+    };
+    tick();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [connected]);
+
+  // Settings: server addresses (join boxes etc.) and whether setup has been done.
+  const [cfg, setCfg] = useState<AppSettings | null>(null);
+  const [wizard, setWizard] = useState(false);
+  const loadCfg = useCallback(async () => {
+    try {
+      const s = await api.settingsGet();
+      setCfg(s);
+      setAddresses(s);
+    } catch {
+      /* defaults stay */
+    }
+  }, []);
+  useEffect(() => {
+    loadCfg();
+  }, [loadCfg]);
+  // Your homelab's name and colour: window title + accent colour everywhere.
+  useEffect(() => {
+    if (!cfg) return;
+    applyColor(cfg.color);
+    applyTheme(cfg.theme);
+    api.setWindowTitle(cfg.name || "Homelab").catch(() => {});
+  }, [cfg?.name, cfg?.color, cfg?.theme]);
+
+  // First start: show the setup wizard if we can't connect; if we can, setup isn't needed.
+  useEffect(() => {
+    if (!cfg || cfg.setupDone) return;
+    if (conn.kind === "ok") {
+      api.setupMarkDone().catch(() => {});
+      setCfg({ ...cfg, setupDone: true });
+    } else if (conn.kind === "error") {
+      setWizard(true);
+    }
+  }, [cfg, conn.kind]);
+
+  // Status dots for the sidebar (Backups / Alerts).
+  useEffect(() => {
+    if (!connected) return;
+    const loadNav = async () => {
+      try {
+        const [n, a] = await Promise.all([api.nightlyStatus(), api.alertsStatus()]);
+        setNav({ nightlyOn: n.enabled, nightlyFailed: n.results.some((r) => !r.ok), alertsOn: a.enabled });
+      } catch {
+        /* sidebar dots are optional */
+      }
+    };
+    loadNav();
+    const t = setInterval(loadNav, 60000);
+    return () => clearInterval(t);
+  }, [connected, page]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), toast.ok ? 5000 : 9000);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  /** Runs a job on a service, tracks it as busy, and reports the outcome. */
+  async function run(id: string, job: Job, work: () => Promise<string | null>) {
+    setBusy((b) => ({ ...b, [id]: job }));
+    try {
+      const msg = await work();
+      if (msg) setToast({ text: msg, ok: true });
+    } catch (e) {
+      setToast({ text: `${labelFor(job)} failed: ${errorText(e)}`, ok: false });
+    } finally {
+      setBusy((b) => {
+        const next = { ...b };
+        delete next[id];
+        return next;
+      });
+      refresh();
+    }
+  }
+
+  const nameOf = (id: string) => services?.find((s) => s.id === id)?.name ?? id;
+
+  const runAction = (id: string, action: Action) =>
+    run(id, action, async () => {
+      await api.serviceAction(id, action);
+      return null;
+    });
+
+  /** Start goes through the memory guard; everything else runs straight away. */
+  const act = (id: string, action: Action) => {
+    if (action === "start" && services) {
+      const target = services.find((s) => s.id === id);
+      const check = target ? checkStart(target, services, stats) : null;
+      if (check) {
+        setGuard({ id, check });
+        return;
+      }
+    }
+    return runAction(id, action);
+  };
+
+  async function stopThenStart(id: string, stopIds: string[]) {
+    setGuard(null);
+    for (const s of stopIds) await runAction(s, "stop");
+    await runAction(id, "start");
+  }
+
+  const switchVersion = (id: string, version: string) =>
+    run(id, "update", () => api.versionsSwitch(id, version));
+
+  const backup = (id: string) =>
+    run(id, "backup", async () => {
+      const file = await api.backupService(id);
+      return `Backup of ${nameOf(id)} saved: ${file}`;
+    });
+
+  const restore = (id: string, file: string) =>
+    run(id, "restore", async () => {
+      await api.restoreBackup(id, file);
+      return `${nameOf(id)} restored from ${file}. A safety copy of the data from just before is in the backup list.`;
+    });
+
+  /** Copy backups to this PC. `quiet` = automatic run: only speak up if it fails. */
+  const copyToPc = useCallback(async (quiet = false) => {
+    if (copyingRef.current) return;
+    copyingRef.current = true;
+    setCopying(true);
+    try {
+      const r = await api.offsiteCopy();
+      if (!quiet) setToast({ text: r.files ? `Copied ${r.files} new backup${r.files > 1 ? "s" : ""} to this PC.` : "This PC already has every backup.", ok: true });
+    } catch (e) {
+      setToast({ text: `Copying backups to this PC failed: ${errorText(e)}`, ok: false });
+    } finally {
+      copyingRef.current = false;
+      setCopying(false);
+    }
+  }, []);
+
+  // Automatic copy: check every 30 minutes; copy when the last one is over 6 hours old.
+  useEffect(() => {
+    if (!connected) return;
+    const check = async () => {
+      try {
+        const s = await api.offsiteStatus();
+        const age = s.lastCopy ? Date.now() / 1000 - s.lastCopy.time : Infinity;
+        if (s.enabled && age > OFFSITE_EVERY_SECS) copyToPc(true);
+      } catch {
+        /* shown on the Backups page */
+      }
+    };
+    const first = setTimeout(check, 20000); // give the app a moment after start
+    const t = setInterval(check, 30 * 60 * 1000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(t);
+    };
+  }, [connected, copyToPc]);
+
+  async function removeServer(id: string) {
+    try {
+      const msg = await api.catalogRemove(id);
+      setPanelFor(null);
+      setToast({ text: msg, ok: true });
+    } catch (e) {
+      setToast({ text: `Remove failed: ${errorText(e)}`, ok: false });
+    } finally {
+      refresh();
+    }
+  }
+
+  const openPanel = (id: string, tab: PanelTab) => {
+    setPanelTab(tab);
+    setPanelFor(id);
+  };
+
+  const running = services?.filter((s) => s.state === "running").length ?? 0;
+
+  const disconnected = conn.kind === "error";
+  const title = { servers: "Servers", backups: "Backups", alerts: "Alerts", schedules: "Schedules", disk: "Disk space", status: "Status page", security: "Security", settings: "Settings" }[page];
+  const subtitle =
+    page === "servers"
+      ? services
+        ? `${services.length} servers · ${running} running`
+        : disconnected
+          ? "Not connected"
+          : "Loading…"
+      : {
+          backups: "Nightly automatic backups, a copy on this PC, and each server's saved backups",
+          alerts: "Get a push on your phone (and Discord) when something goes wrong",
+          schedules: "Restart, start or stop servers automatically",
+          disk: "What's using space on the server, and safe clean-ups",
+          status: "A web page for your players: who's online and how to join",
+          security: "How safe your server is, and how to fix what isn't",
+          settings: "How the app reaches your server",
+        }[page];
+
+  if (cfg && !cfg.welcomed) {
+    return <Welcome initial={{ name: cfg.name, icon: cfg.icon, color: cfg.color, theme: cfg.theme }} onDone={(b) => setCfg({ ...cfg, ...b, welcomed: true })} />;
+  }
+
+  if (wizard) {
+    return (
+      <SetupWizard
+        initialHost={cfg?.sshHost ?? ""}
+        onDone={async () => {
+          setWizard(false);
+          await loadCfg();
+          connect();
+        }}
+        onCancel={cfg?.setupDone ? () => setWizard(false) : undefined}
+      />
+    );
+  }
+
+  return (
+    <div className="app">
+      <aside className="sidebar">
+        <div className="brand">
+          <BrandMark icon={cfg?.icon ?? "server"} color={cfg?.color ?? "blue"} />
+          <span className="brand-name">{cfg?.name || "Homelab"}</span>
+        </div>
+        <nav className="nav">
+          <NavItem icon={<Server size={16} />} label="Servers" active={page === "servers"} onClick={() => setPage("servers")}
+            badge={services ? `${running}/${services.length}` : undefined} />
+          <NavItem icon={<Archive size={16} />} label="Backups" active={page === "backups"} onClick={() => setPage("backups")}
+            dot={nav ? (nav.nightlyFailed ? "bad" : nav.nightlyOn ? "ok" : "off") : undefined} />
+          <div className="nav-group">Tools</div>
+          <NavItem icon={<Bell size={16} />} label="Alerts" active={page === "alerts"} onClick={() => setPage("alerts")}
+            dot={nav ? (nav.alertsOn ? "ok" : "off") : undefined} />
+          <NavItem icon={<Clock size={16} />} label="Schedules" active={page === "schedules"} onClick={() => setPage("schedules")} />
+          <NavItem icon={<HardDrive size={16} />} label="Disk space" active={page === "disk"} onClick={() => setPage("disk")} />
+          <NavItem icon={<Megaphone size={16} />} label="Status page" active={page === "status"} onClick={() => setPage("status")} />
+          <NavItem icon={<ShieldCheck size={16} />} label="Security" active={page === "security"} onClick={() => setPage("security")}
+            badge={secScore !== null ? `${secScore}/10` : undefined} />
+          <div className="nav-sep" />
+          <NavItem icon={<SettingsIcon size={16} />} label="Settings" active={page === "settings"} onClick={() => setPage("settings")} />
+        </nav>
+        <div className="sidebar-foot">
+          <ConnectionBadge conn={conn} />
+          {!inTauri && <div className="preview-note">Browser preview · fake data</div>}
+        </div>
+      </aside>
+
+      <main className="main">
+        <header className="topbar">
+          <div>
+            <h1>{title}</h1>
+            <p className="subtle">{subtitle}</p>
+          </div>
+          <div className="topbar-right">
+            {page === "servers" && updatedAt && <span className="subtle">Updated {updatedAt.toLocaleTimeString()}</span>}
+            <button className="btn ghost icon-btn" title="Refresh" aria-label="Refresh" onClick={() => (disconnected ? connect() : refresh())} disabled={conn.kind === "checking"}>
+              <RefreshCw size={15} />
+            </button>
+            {page === "servers" && !disconnected && services && (
+              <button className="btn play" onClick={() => setAdding(true)}><Plus size={15} /> Add server</button>
+            )}
+          </div>
+        </header>
+
+        {disconnected && (
+          <div className="banner" role="alert">
+            <div>
+              <strong>Can't talk to the server</strong>
+              <p>{conn.message}</p>
+            </div>
+            <button className="btn" onClick={() => connect()}>Try again</button>
+          </div>
+        )}
+
+        {page === "servers" && (
+          <>
+            {!disconnected && <HostStatsBar host={stats?.host ?? null} />}
+            {!disconnected && services && (
+              <HealthStrip
+                tick={updatedAt?.getTime() ?? 0}
+                knownIds={new Set(services.map((s) => s.id))}
+                onGo={setPage}
+                onLogs={(id) => openPanel(id, "logs")}
+              />
+            )}
+            {!disconnected && services?.some((s) => s.id === "jellyfin") && (
+              <JellyfinStrip tick={updatedAt?.getTime() ?? 0} onAdd={() => openPanel("jellyfin", "media")} onConnect={() => openPanel("jellyfin", "customise")} />
+            )}
+            {services === null && !disconnected && (
+              <div className="grid">{[0, 1, 2].map((i) => <div key={i} className="card skeleton" />)}</div>
+            )}
+            {services && services.length === 0 && (
+              <div className="empty">
+                <h2>No servers yet</h2>
+                <p>Stacks in <code>/opt/homelab/&lt;name&gt;/compose.yaml</code> on the server show up here.</p>
+              </div>
+            )}
+            {services && services.length > 0 && (
+              <div className="grid">
+                {services.map((s) => (
+                  <ServiceCard
+                    key={s.id}
+                    service={s}
+                    busy={busy[s.id]}
+                    usage={usageFor(s, stats)}
+                    disabled={disconnected}
+                    onAction={(a) => act(s.id, a)}
+                    onOpen={() => s.url && api.openUrl(s.url)}
+                    onManage={() => openPanel(s.id, "overview")}
+                  />
+                ))}
+                <button className="card add-card" onClick={() => setAdding(true)} disabled={disconnected}>
+                  <Plus size={26} className="add-plus-icon" />
+                  <strong>Add a server</strong>
+                  <span className="subtle small">Games and apps, set up for you</span>
+                </button>
+              </div>
+            )}
+
+          </>
+        )}
+
+        {page === "backups" && !disconnected && (
+          <>
+            <NightlyBar services={services} connected={conn.kind === "ok"} alwaysOpen />
+            <OffsiteCard copying={copying} onCopy={() => copyToPc(false)} />
+            <h3 className="section-title">Each server's backups</h3>
+            <ul className="server-rows">
+              {(services ?? []).map((s) => (
+                <li key={s.id}>
+                  <span className="row-name">{s.name}</span>
+                  <span className="subtle small">{busy[s.id] === "backup" ? "Backing up…" : busy[s.id] === "restore" ? "Restoring…" : ""}</span>
+                  <button className="btn small ghost" disabled={!!busy[s.id]} onClick={() => backup(s.id)}>Back up now</button>
+                  <button className="btn small" onClick={() => openPanel(s.id, "maintenance")}>Backups</button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+
+        {page === "alerts" && !disconnected && (
+          <>
+            <AlertsBar connected={conn.kind === "ok"} onOpenUrl={(u) => api.openUrl(u)} alwaysOpen />
+            <JoinNotifyCard />
+            <WeeklySummaryCard homelabName={cfg?.name ?? ""} />
+          </>
+        )}
+        {page === "schedules" && !disconnected && services && (
+          <>
+            <SchedulesPage services={services} />
+            <AutoUpdateCard services={services} />
+          </>
+        )}
+        {page === "disk" && !disconnected && <DiskPage />}
+        {page === "security" && !disconnected && services && (
+          <SecurityPage services={services} sshHost={cfg?.sshHost ?? ""} lanIp={cfg?.lanIp ?? ""} onGo={setPage} onOpenPanel={(id, tab) => openPanel(id, tab)} onScore={setSecScore} />
+        )}
+        {page === "status" && !disconnected && services && <StatusPageSettings services={services} onOpenUrl={(u) => api.openUrl(u)} brand={{ name: cfg?.name ?? "", icon: cfg?.icon ?? "server", color: cfg?.color ?? "blue" }} />}
+        {page === "settings" && <SettingsPage onSaved={(s) => { setAddresses(s); setCfg(s); connect(); }} onRunSetup={() => setWizard(true)} onBrand={(b) => cfg && setCfg({ ...cfg, ...b })} />}
+      </main>
+
+      {panelFor && services?.some((s) => s.id === panelFor) && (
+        <ServicePanel
+          service={services.find((s) => s.id === panelFor)!}
+          tab={panelTab}
+          busy={busy[panelFor]}
+          onTab={setPanelTab}
+          onClose={closePanel}
+          onSwitchVersion={(v) => switchVersion(panelFor, v)}
+          onBackup={() => backup(panelFor)}
+          onRestore={(file) => restore(panelFor, file)}
+          onRestart={() => act(panelFor, "restart")}
+          onRemove={() => removeServer(panelFor)}
+          onAction={(a) => act(panelFor, a)}
+          onOpen={(u) => api.openUrl(u)}
+          usage={usageFor(services.find((s) => s.id === panelFor)!, stats)}
+        />
+      )}
+
+      {adding && services && (
+        <AddServerDialog
+          services={services}
+          stats={stats}
+          onClose={() => setAdding(false)}
+          onAdded={(msg) => {
+            setAdding(false);
+            setToast({ text: msg, ok: true });
+            refresh();
+          }}
+        />
+      )}
+
+      {guard && services?.some((s) => s.id === guard.id) && (
+        <StartGuard
+          target={services.find((s) => s.id === guard.id)!}
+          check={guard.check}
+          onCancel={() => setGuard(null)}
+          onStartAnyway={() => {
+            setGuard(null);
+            runAction(guard.id, "start");
+          }}
+          onConfirm={(stopIds) => stopThenStart(guard.id, stopIds)}
+        />
+      )}
+
+      {toast && (
+        <div className={`toast ${toast.ok ? "ok" : ""}`} role="status" onClick={() => setToast(null)}>
+          {toast.ok ? "✓ " : "✕ "}
+          {toast.text}
+        </div>
+      )}
+    </div>
+  );
+}
+
+type Page = "servers" | "backups" | "alerts" | "schedules" | "disk" | "status" | "security" | "settings";
+
+function NavItem(props: { icon: ReactNode; label: string; active: boolean; onClick: () => void; badge?: string; dot?: "ok" | "bad" | "off" }) {
+  return (
+    <button className={`nav-item ${props.active ? "active" : ""}`} onClick={props.onClick}>
+      <span className="nav-icon" aria-hidden>{props.icon}</span>
+      <span className="nav-label">{props.label}</span>
+      {props.badge && <span className="nav-badge">{props.badge}</span>}
+      {props.dot && <span className={`nav-dot ${props.dot}`} title={{ ok: "On", bad: "Problem", off: "Off" }[props.dot]} />}
+    </button>
+  );
+}
+
+function ConnectionBadge({ conn }: { conn: Conn }) {
+  if (conn.kind === "ok")
+    return (
+      <div className="conn ok">
+        <span className="dot" /> {conn.info.host} · Docker {conn.info.dockerVersion}
+      </div>
+    );
+  if (conn.kind === "error")
+    return (
+      <div className="conn error">
+        <span className="dot" /> Disconnected
+      </div>
+    );
+  return (
+    <div className="conn">
+      <span className="dot" /> Connecting…
+    </div>
+  );
+}
+
+/** Sum a service's containers; CPU is shown as a share of the whole server. */
+function usageFor(s: Service, stats: Stats | null) {
+  if (!stats || s.state !== "running") return undefined;
+  const mine = stats.containers.filter((c) => s.containers.includes(c.name));
+  if (mine.length === 0) return undefined;
+  const cores = stats.host.cpuCores || 1;
+  return {
+    cpuPercent: mine.reduce((t, c) => t + c.cpuPercent, 0) / cores,
+    memUsed: mine.reduce((t, c) => t + c.memUsed, 0),
+  };
+}
+
+export function labelFor(j: Job) {
+  return { start: "Start", stop: "Stop", restart: "Restart", update: "Update", backup: "Backup", restore: "Restore" }[j];
+}

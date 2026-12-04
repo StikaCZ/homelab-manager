@@ -1,0 +1,174 @@
+//! Runs a command on the homelab server through the user's own `ssh` and
+//! SSH config. The app never sees or stores passwords or keys.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+/// The SSH alias from ~/.ssh/config or user@host (set in the setup wizard / Settings).
+pub fn host() -> String {
+    crate::settings::load().ssh_host
+}
+
+/// Run `remote` on the server and return its stdout.
+pub async fn run(remote: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || run_blocking(&remote, None))
+        .await
+        .map_err(|e| format!("Internal error: {e}"))?
+}
+
+/// Run a multi-line bash script on the server (sent over stdin, so no quoting games).
+pub async fn run_script(script: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || run_blocking("bash -s", Some(script.as_bytes())))
+        .await
+        .map_err(|e| format!("Internal error: {e}"))?
+}
+
+/// Run `remote` with `data` piped to its stdin (used to upload files).
+pub async fn run_with_input(remote: String, data: Vec<u8>) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || run_blocking(&remote, Some(&data)))
+        .await
+        .map_err(|e| format!("Internal error: {e}"))?
+}
+
+/// Extra ssh options: the app's own key when Settings say so.
+pub(crate) fn identity_args() -> Vec<String> {
+    let s = crate::settings::load();
+    if s.use_app_key {
+        let key = crate::settings::app_key_path();
+        vec!["-i".into(), key.to_string_lossy().into_owned(), "-o".into(), "IdentitiesOnly=yes".into()]
+    } else {
+        vec![]
+    }
+}
+
+fn run_blocking(remote: &str, stdin: Option<&[u8]>) -> Result<String, String> {
+    run_blocking_on(&host(), remote, stdin)
+}
+
+/// Like run_blocking, but against an explicit host (used by the setup wizard).
+pub(crate) fn run_blocking_on(host: &str, remote: &str, stdin: Option<&[u8]>) -> Result<String, String> {
+    let mut cmd = Command::new("ssh");
+    if let Some(sock) = find_agent() {
+        cmd.env("SSH_AUTH_SOCK", sock);
+    }
+    let mut child = cmd
+        .args(identity_args())
+        .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "StrictHostKeyChecking=accept-new", host, remote])
+        .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Couldn't run ssh: {e}"))?;
+    if let (Some(data), Some(mut pipe)) = (stdin, child.stdin.take()) {
+        pipe.write_all(data)
+            .map_err(|e| format!("Couldn't send data to ssh: {e}"))?;
+        // dropping `pipe` closes stdin so the remote side knows it's complete
+    }
+    let out = child.wait_with_output().map_err(|e| format!("ssh failed: {e}"))?;
+
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    } else {
+        Err(explain(&String::from_utf8_lossy(&out.stderr)))
+    }
+}
+
+/// Find the user's SSH agent when the app wasn't started from a terminal
+/// (e.g. from the app launcher, where SSH_AUTH_SOCK isn't set).
+/// Only the socket *path* is read — never any key material.
+pub(crate) fn find_agent() -> Option<PathBuf> {
+    let is_socket = |p: &Path| {
+        use std::os::unix::fs::FileTypeExt;
+        std::fs::metadata(p).map(|m| m.file_type().is_socket()).unwrap_or(false)
+    };
+    // 1. Inherited from a terminal: use as-is.
+    if let Some(s) = std::env::var_os("SSH_AUTH_SOCK").map(PathBuf::from) {
+        if is_socket(&s) {
+            return None; // already in our environment
+        }
+    }
+    // 2. keychain writes the running agent's socket to ~/.keychain/<host>-sh.
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        if let Ok(entries) = std::fs::read_dir(home.join(".keychain")) {
+            for e in entries.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if !(name.ends_with("-sh") || name.ends_with("-fish")) {
+                    continue;
+                }
+                if let Some(sock) = std::fs::read_to_string(e.path()).ok().and_then(|t| sock_from_keychain(&t)) {
+                    if is_socket(&sock) {
+                        return Some(sock);
+                    }
+                }
+            }
+        }
+    }
+    // 3. Common agents: systemd ssh-agent.service, GNOME keyring / gcr.
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from)?;
+    ["ssh-agent.socket", "gcr/ssh", "keyring/ssh"]
+        .iter()
+        .map(|p| runtime.join(p))
+        .find(|p| is_socket(p))
+}
+
+/// "SSH_AUTH_SOCK=/tmp/ssh-x/agent.1; export SSH_AUTH_SOCK;"  (sh)
+/// "set -x -U SSH_AUTH_SOCK /tmp/ssh-x/agent.1;"               (fish)
+fn sock_from_keychain(text: &str) -> Option<PathBuf> {
+    // Every mention, since fish files start with `set -e SSH_AUTH_SOCK;` (no path).
+    text.match_indices("SSH_AUTH_SOCK").find_map(|(i, key)| {
+        let rest = text[i + key.len()..].trim_start_matches(|c: char| c == '=' || c.is_whitespace());
+        let path: String = rest.chars().take_while(|c| *c != ';' && !c.is_whitespace()).collect();
+        path.starts_with('/').then(|| PathBuf::from(path))
+    })
+}
+
+/// Turn ssh/docker errors into something a human can act on.
+fn explain(stderr: &str) -> String {
+    let s = stderr.trim();
+    if s.contains("Permission denied (publickey") {
+        format!("Your SSH key isn't unlocked yet. Open a terminal, run `ssh {} true` once and enter your key's passphrase, then click Try again.", host())
+    } else if ["timed out", "No route to host", "Connection refused", "Could not resolve"]
+        .iter()
+        .any(|m| s.contains(m))
+    {
+        format!("Can't reach the server ({}). Is it switched on and on the network?", host())
+    } else if s.contains("permission denied while trying to connect to the docker") {
+        "Connected, but your user can't use Docker on the server (not in the docker group).".into()
+    } else if s.is_empty() {
+        "The command failed without saying why.".into()
+    } else {
+        // docker compose prints progress lines; the useful bit is at the end.
+        let lines: Vec<&str> = s.lines().collect();
+        lines[lines.len().saturating_sub(3)..].join("\n")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{explain, sock_from_keychain};
+    use std::path::PathBuf;
+
+    #[test]
+    fn reads_keychain_files() {
+        assert_eq!(
+            sock_from_keychain("SSH_AUTH_SOCK=/tmp/ssh-abc/agent.12; export SSH_AUTH_SOCK;\nSSH_AGENT_PID=13; export SSH_AGENT_PID;\n"),
+            Some(PathBuf::from("/tmp/ssh-abc/agent.12"))
+        );
+        assert_eq!(
+            sock_from_keychain("set -e SSH_AUTH_SOCK; set -x -U SSH_AUTH_SOCK /tmp/ssh-abc/agent.12;"),
+            Some(PathBuf::from("/tmp/ssh-abc/agent.12"))
+        );
+        assert_eq!(sock_from_keychain("nothing here"), None);
+    }
+
+    #[test]
+    fn explains_locked_key() {
+        assert!(explain("you@1.2.3.4: Permission denied (publickey,password).").contains("ssh-add"));
+    }
+
+    #[test]
+    fn keeps_last_lines_of_unknown_errors() {
+        assert_eq!(explain("a\nb\nc\nd"), "b\nc\nd");
+    }
+}

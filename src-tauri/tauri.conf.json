@@ -1,0 +1,50 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Homelab Manager",
+  "version": "0.5.0",
+  "identifier": "io.homelab.manager2",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Homelab Manager",
+        "width": 1180,
+        "height": 760,
+        "minWidth": 760,
+        "minHeight": 520
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "appimage",
+      "deb"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png"
+    ],
+    "category": "Utility",
+    "shortDescription": "Run your home server's game servers, media and backups from one app.",
+    "longDescription": "A friendly desktop app for a Linux home server running Docker: add game servers and apps from a catalog, manage players and mods, back up and restore, get phone alerts, and share Jellyfin films and shows. It connects to your server over SSH.",
+    "linux": {
+      "deb": {
+        "depends": [
+          "openssh-client",
+          "rsync"
+        ]
+      }
+    }
+  }
+}

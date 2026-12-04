@@ -1,0 +1,1008 @@
+import type { Action, AlertChecks, AlertsStatus, AppKey, BlockedIp, StatusConfig, StatusInfo, AppSettings, SetupCheck, JellyfinStatus, PlayerHistory, Backup, CatalogTemplate, DiskReport, Schedule, ServerProbe, LastCopy, OffsiteStatus, GameSettings, NewWorld, ConnectionInfo, McInfo, McMod, NightlyStatus, PlayersSnapshot, RustPlugin, Service, Stats, TmodMod, VersionInfo, WorkshopItem, AppUpdateInfo, HealthIssue, PublicStatus, MediaItem, MediaProgress, JfDashboard, JoinNotify, JoinNotifyStatus, SummaryConfig, SummaryStatus, AutoUpdateConfig, AutoUpdateStatus, SecurityReport } from "./types";
+
+/** True inside the Tauri window; false in a plain browser (design preview). */
+export const inTauri = "__TAURI_INTERNALS__" in window;
+
+async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const core = await import("@tauri-apps/api/core");
+  return core.invoke<T>(cmd, args);
+}
+
+export interface Api {
+  checkConnection(): Promise<ConnectionInfo>;
+  appUpdateInfo(): Promise<AppUpdateInfo>;
+  healthCheck(): Promise<HealthIssue[]>;
+  jfDashboard(): Promise<JfDashboard>;
+  joinNotifyGet(): Promise<JoinNotifyStatus>;
+  summaryGet(): Promise<SummaryStatus>;
+  securityCheck(): Promise<SecurityReport>;
+  securityFix(action: string, target: string): Promise<string>;
+  summarySet(config: SummaryConfig): Promise<void>;
+  summarySendNow(config: SummaryConfig): Promise<string>;
+  autoupdateGet(): Promise<AutoUpdateStatus>;
+  autoupdateSet(config: AutoUpdateConfig): Promise<void>;
+  autoupdateRunNow(): Promise<void>;
+  joinNotifySet(config: JoinNotify): Promise<void>;
+  /** Native file/folder picker. */
+  mediaPick(folders: boolean): Promise<string[]>;
+  /** Files dropped on the window. Returns a function that stops listening. */
+  onFileDrop(cb: (paths: string[]) => void, hover?: (over: boolean) => void): Promise<() => void>;
+  onMediaProgress(cb: (p: MediaProgress) => void): Promise<() => void>;
+  mediaGuess(paths: string[]): Promise<MediaItem[]>;
+  mediaUpload(items: MediaItem[]): Promise<string>;
+  mediaCancel(): Promise<void>;
+  publicStatus(id: string): Promise<PublicStatus>;
+  publicSet(id: string, on: boolean): Promise<PublicStatus>;
+  appUpdate(): Promise<string>;
+  appRestart(): Promise<void>;
+  listServices(): Promise<Service[]>;
+  serviceAction(id: string, action: Action): Promise<void>;
+  getLogs(id: string, lines: number): Promise<string>;
+  getStats(): Promise<Stats>;
+  updateService(id: string): Promise<{ updated: boolean }>;
+  backupService(id: string): Promise<string>;
+  listBackups(id: string): Promise<Backup[]>;
+  restoreBackup(id: string, file: string): Promise<void>;
+  mcInfo(): Promise<McInfo>;
+  mcListMods(): Promise<McMod[]>;
+  mcSetEnabled(file: string, enabled: boolean): Promise<void>;
+  mcRemoveMod(file: string): Promise<void>;
+  mcInstallUrl(url: string, file: string, sha512: string): Promise<void>;
+  mcUploadMod(file: File): Promise<void>;
+  tmList(): Promise<TmodMod[]>;
+  tmSetEnabled(name: string, enabled: boolean): Promise<void>;
+  tmInstall(link: string): Promise<string>;
+  tmRemove(workshopId: string): Promise<void>;
+  tmUpdateAll(): Promise<void>;
+  tmWorkshopInfo(ids: string[]): Promise<WorkshopItem[]>;
+  tmSearch(query: string): Promise<WorkshopItem[]>;
+  nightlyStatus(): Promise<NightlyStatus>;
+  nightlySet(enabled: boolean, hour: number): Promise<void>;
+  nightlyRunNow(): Promise<void>;
+  rustList(): Promise<RustPlugin[]>;
+  rustSetEnabled(name: string, enabled: boolean): Promise<void>;
+  rustRemove(name: string): Promise<void>;
+  rustInstall(downloadUrl: string): Promise<string>;
+  rustSearch(query: string, page: number): Promise<string>;
+  playersSnapshot(game: string): Promise<PlayersSnapshot>;
+  playersHistory(game: string): Promise<PlayerHistory>;
+  ipbanList(): Promise<BlockedIp[]>;
+  statusGet(): Promise<StatusInfo>;
+  statusSave(enabled: boolean, config: StatusConfig): Promise<string>;
+  ipbanAdd(ip: string, note: string): Promise<string>;
+  ipbanRemove(ip: string): Promise<string>;
+  jfStatus(): Promise<JellyfinStatus>;
+  jfSetKey(key: string): Promise<void>;
+  jfApply(action: string, opts: { css?: string; plugins?: string[]; libraries?: { name: string; kind: string; path: string }[]; language?: string }): Promise<string>;
+  playersTrackingEnable(): Promise<void>;
+  versionsInfo(id: string): Promise<VersionInfo>;
+  alertsStatus(): Promise<AlertsStatus>;
+  catalogList(): Promise<CatalogTemplate[]>;
+  offsiteStatus(): Promise<OffsiteStatus>;
+  offsiteSet(enabled: boolean, dest: string): Promise<void>;
+  offsiteCopy(): Promise<LastCopy>;
+  catalogAddCustom(id: string, compose: string, env: string, start: boolean): Promise<string>;
+  catalogAdd(template: string, values: Record<string, string>, start: boolean): Promise<string>;
+  catalogRemove(id: string): Promise<string>;
+  gameSettings(id: string): Promise<GameSettings>;
+  gameSettingsSave(id: string, values: Record<string, string>): Promise<string>;
+  gameWorldLoad(id: string, world: string): Promise<string>;
+  gameWorldNew(id: string, world: NewWorld): Promise<string>;
+  alertsSet(enabled: boolean, checks: AlertChecks, diskPct: number, memPct: number, discordWebhook: string, announce: boolean): Promise<void>;
+  settingsGet(): Promise<AppSettings>;
+  brandSet(name: string, icon: string, color: string, theme: string): Promise<void>;
+  welcomeReset(): Promise<void>;
+  setWindowTitle(title: string): Promise<void>;
+  settingsSet(sshHost: string, lanIp: string, tailscaleIp: string): Promise<void>;
+  settingsProbe(): Promise<ServerProbe>;
+  setupKey(): Promise<AppKey>;
+  setupCheck(host: string, useAppKey: boolean): Promise<SetupCheck>;
+  setupSave(host: string, useAppKey: boolean, lanIp: string, tailscaleIp: string, serverHome: string): Promise<void>;
+  setupMarkDone(): Promise<void>;
+  schedulesList(): Promise<Schedule[]>;
+  schedulesSave(list: Schedule[]): Promise<void>;
+  diskReport(): Promise<DiskReport>;
+  diskClean(what: string): Promise<string>;
+  alertsTest(): Promise<void>;
+  versionsSwitch(id: string, version: string): Promise<string>;
+  playersAction(game: string, action: string, id: string, name: string, reason: string): Promise<string>;
+  openUrl(url: string): Promise<void>;
+}
+
+const real: Api = {
+  checkConnection: () => invoke("check_connection"),
+  appUpdateInfo: () => invoke("app_update_info"),
+  healthCheck: () => invoke("health_check"),
+  jfDashboard: () => invoke("jf_dashboard"),
+  joinNotifyGet: () => invoke("join_notify_get"),
+  summaryGet: () => invoke("summary_get"),
+  securityCheck: () => invoke("security_check"),
+  securityFix: (action, target) => invoke("security_fix", { action, target }),
+  summarySet: (config) => invoke("summary_set", { config }),
+  summarySendNow: (config) => invoke("summary_send_now", { config }),
+  autoupdateGet: () => invoke("autoupdate_get"),
+  autoupdateSet: (config) => invoke("autoupdate_set", { config }),
+  autoupdateRunNow: () => invoke("autoupdate_run_now"),
+  joinNotifySet: (config) => invoke("join_notify_set", { config }),
+  async mediaPick(folders) {
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const r = await open(
+      folders
+        ? { multiple: true, directory: true, title: "Choose folders with films or shows" }
+        : { multiple: true, title: "Choose videos", filters: [{ name: "Videos", extensions: ["mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "wmv", "mpg", "mpeg"] }] },
+    );
+    return r === null ? [] : Array.isArray(r) ? r : [r];
+  },
+  async onFileDrop(cb, hover) {
+    const { getCurrentWebview } = await import("@tauri-apps/api/webview");
+    return getCurrentWebview().onDragDropEvent((e) => {
+      const p = e.payload;
+      if (p.type === "drop") { hover?.(false); if (p.paths.length) cb(p.paths); }
+      else if (p.type === "enter" || p.type === "over") hover?.(true);
+      else hover?.(false);
+    });
+  },
+  async onMediaProgress(cb) {
+    const { listen } = await import("@tauri-apps/api/event");
+    return listen<MediaProgress>("media-progress", (e) => cb(e.payload));
+  },
+  mediaGuess: (paths) => invoke("media_guess", { paths }),
+  mediaUpload: (items) => invoke("media_upload", { items }),
+  mediaCancel: () => invoke("media_cancel"),
+  publicStatus: (id) => invoke("public_status", { id }),
+  publicSet: (id, on) => invoke("public_set", { id, on }),
+  appUpdate: () => invoke("app_update"),
+  appRestart: () => invoke("app_restart"),
+  listServices: () => invoke("list_services"),
+  serviceAction: (id, action) => invoke("service_action", { id, action }),
+  getLogs: (id, lines) => invoke("get_logs", { id, lines }),
+  getStats: () => invoke("get_stats"),
+  updateService: (id) => invoke("update_service", { id }),
+  backupService: (id) => invoke("backup_service", { id }),
+  listBackups: (id) => invoke("list_backups", { id }),
+  restoreBackup: (id, file) => invoke("restore_backup", { id, file }),
+  mcInfo: () => invoke("mc_info"),
+  mcListMods: () => invoke("mc_list_mods"),
+  mcSetEnabled: (file, enabled) => invoke("mc_set_enabled", { file, enabled }),
+  mcRemoveMod: (file) => invoke("mc_remove_mod", { file }),
+  mcInstallUrl: (url, file, sha512) => invoke("mc_install_url", { url, file, sha512 }),
+  tmList: () => invoke("tm_list_mods"),
+  tmSetEnabled: (name, enabled) => invoke("tm_set_enabled", { name, enabled }),
+  tmInstall: (link) => invoke("tm_install", { link }),
+  tmRemove: (workshopId) => invoke("tm_remove", { workshopId }),
+  tmUpdateAll: () => invoke("tm_update_all"),
+  tmWorkshopInfo: (ids) => invoke("tm_workshop_info", { ids }),
+  tmSearch: (query) => invoke("tm_search", { query }),
+  nightlyStatus: () => invoke("nightly_status"),
+  nightlySet: (enabled, hour) => invoke("nightly_set", { enabled, hour }),
+  nightlyRunNow: () => invoke("nightly_run_now"),
+  rustList: () => invoke("rust_list_plugins"),
+  rustSetEnabled: (name, enabled) => invoke("rust_set_enabled", { name, enabled }),
+  rustRemove: (name) => invoke("rust_remove_plugin", { name }),
+  rustInstall: (downloadUrl) => invoke("rust_install_plugin", { downloadUrl }),
+  rustSearch: (query, page) => invoke("rust_search_plugins", { query, page }),
+  playersSnapshot: (game) => invoke("players_snapshot", { game }),
+  playersHistory: (game) => invoke("players_history", { game }),
+  ipbanList: () => invoke("ipban_list"),
+  statusGet: () => invoke("status_get"),
+  statusSave: (enabled, config) => invoke("status_save", { enabled, config }),
+  ipbanAdd: (ip, note) => invoke("ipban_add", { ip, note }),
+  ipbanRemove: (ip) => invoke("ipban_remove", { ip }),
+  jfStatus: () => invoke("jf_status"),
+  jfSetKey: (key) => invoke("jf_set_key", { key }),
+  jfApply: (action, opts) => invoke("jf_apply", { action, ...opts }),
+  playersTrackingEnable: () => invoke("players_tracking_enable"),
+  versionsInfo: (id) => invoke("versions_info", { id }),
+  alertsStatus: () => invoke("alerts_status"),
+  catalogList: () => invoke("catalog_list"),
+  offsiteStatus: () => invoke("offsite_status"),
+  offsiteSet: (enabled, dest) => invoke("offsite_set", { enabled, dest }),
+  offsiteCopy: () => invoke("offsite_copy"),
+  catalogAddCustom: (id, compose, env, start) => invoke("catalog_add_custom", { id, compose, env, start }),
+  catalogAdd: (template, values, start) => invoke("catalog_add", { template, values, start }),
+  catalogRemove: (id) => invoke("catalog_remove", { id }),
+  gameSettings: (id) => invoke("game_settings", { id }),
+  gameSettingsSave: (id, values) => invoke("game_settings_save", { id, values }),
+  gameWorldLoad: (id, world) => invoke("game_world_load", { id, world }),
+  gameWorldNew: (id, world) => invoke("game_world_new", { id, world }),
+  alertsSet: (enabled, checks, diskPct, memPct, discordWebhook, announce) => invoke("alerts_set", { enabled, checks, diskPct, memPct, discordWebhook, announce }),
+  settingsGet: () => invoke("settings_get"),
+  brandSet: (name, icon, color, theme) => invoke("brand_set", { name, icon, color, theme }),
+  welcomeReset: () => invoke("welcome_reset"),
+  async setWindowTitle(title) {
+    document.title = title;
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    await getCurrentWindow().setTitle(title).catch(() => {});
+  },
+  settingsSet: (sshHost, lanIp, tailscaleIp) => invoke("settings_set", { sshHost, lanIp, tailscaleIp }),
+  settingsProbe: () => invoke("settings_probe"),
+  setupKey: () => invoke("setup_key"),
+  setupCheck: (host, useAppKey) => invoke("setup_check", { host, useAppKey }),
+  setupSave: (host, useAppKey, lanIp, tailscaleIp, serverHome) => invoke("setup_save", { host, useAppKey, lanIp, tailscaleIp, serverHome }),
+  setupMarkDone: () => invoke("setup_mark_done"),
+  schedulesList: () => invoke("schedules_list"),
+  schedulesSave: (list) => invoke("schedules_save", { list }),
+  diskReport: () => invoke("disk_report"),
+  diskClean: (what) => invoke("disk_clean", { what }),
+  alertsTest: () => invoke("alerts_test"),
+  versionsSwitch: (id, version) => invoke("versions_switch", { id, version }),
+  playersAction: (game, action, id, name, reason) => invoke("players_action", { game, action, id, name, reason }),
+  mcUploadMod: async (file) => {
+    const core = await import("@tauri-apps/api/core");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    await core.invoke("mc_upload_mod", bytes, { headers: { "x-filename": file.name } });
+  },
+  openUrl: async (url) => {
+    const opener = await import("@tauri-apps/plugin-opener");
+    await opener.openUrl(url);
+  },
+};
+
+// ---- Browser preview: fake data shaped like the real server. ----
+// Add ?offline to the URL to preview the "can't connect" state.
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const mockServices: Service[] = [
+  { id: "jellyfin", containers: ["jellyfin"], name: "Jellyfin", url: "http://192.168.1.50:8096", state: "running", status: "Up 2 hours (healthy)", image: "jellyfin/jellyfin:latest", ports: ["7359/udp", "8096/tcp"] },
+  { id: "n8n", containers: ["n8n"], name: "n8n", url: "http://192.168.1.50:5678", state: "running", status: "Up 2 hours", image: "docker.n8n.io/n8nio/n8n:latest", ports: ["5678/tcp"] },
+  { id: "terraria", containers: ["terraria"], name: "Terraria (Infernum)", url: null, state: "running", status: "Up 25 minutes", image: "mcr.microsoft.com/dotnet/runtime-deps:8.0", ports: ["7777/tcp"] },
+  { id: "minecraft", containers: ["minecraft"], name: "Survival World", url: null, state: "stopped", status: "Exited (0) 3 minutes ago", image: "itzg/minecraft-server:java21", ports: ["25566/tcp", "25567/tcp"] },
+  { id: "rust", containers: ["rust"], name: "Rust", url: null, state: "running", status: "Up 12 minutes", image: "didstopia/rust-server:latest", ports: ["28015/udp", "28016/udp", "28017/tcp", "28082/tcp"] },
+];
+const offline = new URLSearchParams(location.search).has("offline");
+const mockVer: Record<string, string> = {};
+let mockTracking = false;
+const mockStatus: StatusInfo = { enabled: false, config: null, url: "http://192.168.1.50:8099" };
+let mockBans2: BlockedIp[] = [{ ip: "203.0.113.66", note: "griefing", date: "2026-12-02" }];
+const mockJf = { key: false, theme: "", gpu: "none", plugins: [] as string[], libs: [{ name: "Films", type: "movies", paths: ["/media"] }] };
+const mockOffsite: OffsiteStatus = { enabled: true, dest: "/home/you/HomelabBackups", lastCopy: null, storedBytes: 0, storedFiles: 0 };
+const mockGames: Record<string, GameSettings> = {
+  minecraft: {
+    running: true, newWorldOptions: [],
+    fields: [
+      { key: "motd", label: "Message of the day", kind: "text", value: "Survival World", options: [], min: null, max: null, help: "Shown in the multiplayer server list." },
+      { key: "max-players", label: "Max players", kind: "number", value: "10", options: [], min: 1, max: 100, help: "" },
+      { key: "difficulty", label: "Difficulty", kind: "select", value: "normal", options: [["peaceful", "Peaceful"], ["easy", "Easy"], ["normal", "Normal"], ["hard", "Hard"]], min: null, max: null, help: "" },
+      { key: "pvp", label: "PvP", kind: "bool", value: "true", options: [], min: null, max: null, help: "Players can hurt each other." },
+      { key: "white-list", label: "Whitelist only", kind: "bool", value: "true", options: [], min: null, max: null, help: "Only players on the whitelist (Players tab) can join." },
+      { key: "view-distance", label: "View distance (chunks)", kind: "number", value: "10", options: [], min: 3, max: 32, help: "Lower = less CPU and memory." },
+    ],
+    worlds: [
+      { id: "world", name: "world", detail: "412M · last played 2026-12-03", current: true },
+      { id: "creative_test", name: "creative_test", detail: "38M · last played 2026-11-20", current: false },
+    ],
+  },
+  terraria: {
+    running: true, newWorldOptions: ["size", "difficulty"],
+    fields: [
+      { key: "maxplayers", label: "Max players", kind: "number", value: "8", options: [], min: 1, max: 255, help: "" },
+      { key: "password", label: "Server password", kind: "text", value: "", options: [], min: null, max: null, help: "Leave empty for no password." },
+      { key: "secure", label: "Cheat protection", kind: "select", value: "1", options: [["1", "On"], ["0", "Off"]], min: null, max: null, help: "" },
+    ],
+    worlds: [
+      { id: "Infernum.wld", name: "Infernum", detail: "18M · last saved 2026-12-03", current: true },
+    ],
+  },
+  rust: {
+    running: false, newWorldOptions: ["rustsize"],
+    fields: [
+      { key: "RUST_SERVER_NAME", label: "Server name", kind: "text", value: "Homelab Rust", options: [], min: null, max: null, help: "Shown in the Rust server browser." },
+      { key: "RUST_SERVER_MAXPLAYERS", label: "Max players", kind: "number", value: "10", options: [], min: 1, max: 200, help: "" },
+    ],
+    worlds: [{ id: "2000:12345", name: "Map 12345 (size 2000)", detail: "saved map", current: true }],
+  },
+};
+const mockAlerts: AlertsStatus = { available: true, enabled: false, url: null, checks: { crash: true, disk: true, mem: true, backup: true, cheat: true }, diskPct: 85, memPct: 95, discordWebhook: "", announce: false };
+const mockSettings: AppSettings = { sshHost: "debian", lanIp: "192.168.1.50", tailscaleIp: "100.100.10.20", offsiteEnabled: true, offsiteDest: null, useAppKey: false, serverHome: "/home/you", setupDone: new URLSearchParams(location.search).has("setup") ? false : true, name: "", icon: "server", color: "blue", theme: "midnight", welcomed: !new URLSearchParams(location.search).has("welcome") };
+let mockSetupTries = 0;
+let mockSchedules: Schedule[] = [{ service: "minecraft", action: "restart", days: [], hour: 5, minute: 0 }];
+let mockTrash = ["uptime-kuma-20261204-101500"];
+let mockImagesClean = false;
+let mockLeftovers = ["/srv/survival", "/home/you/jellyfin", "/path/to", "/opt/homelab/terraria/data"];
+const mockOnline: Record<string, import("./types").Player[]> = {
+  rust: [
+    { id: "76561198000000001", name: "Sam", ping: 31, address: "192.168.0.20", connectedSecs: 3300, violation: 0 },
+    { id: "76561198000000099", name: "xX_Sus_Xx", ping: 140, address: "85.12.4.9", connectedSecs: 240, violation: 2.4 },
+  ],
+  minecraft: [
+    { id: "Sam", name: "Sam", ping: null, address: null, connectedSecs: null, violation: null },
+    { id: "Bob", name: "Bob", ping: null, address: null, connectedSecs: null, violation: null },
+  ],
+};
+const mockBans: Record<string, { id: string; name: string; reason: string | null }[]> = {
+  rust: [{ id: "76561198000000666", name: "Griefer99", reason: "griefing" }],
+};
+let mockWhitelist = ["Sam", "Bob", "Alex"];
+let mockRust: RustPlugin[] = [
+  { name: "Kits", enabled: true, size: 162_000, version: "4.4.10", author: "k1lly0u" },
+  { name: "RemoverTool", enabled: false, size: 98_000, version: "4.3.41", author: "Tryhard" },
+];
+const mockNightly: NightlyStatus = { available: true, enabled: false, hour: null, running: false, lastRun: null, results: [] };
+let mockTmod: TmodMod[] = [
+  ["2824688072", "CalamityMod", true, 480_000_000], ["3459129920", "InfernumMode", true, 190_000_000],
+  ["2824688266", "CalamityModMusic", true, 700_000_000], ["2563309347", "MagicStorage", true, 5_600_000],
+  ["2619954303", "RecipeBrowser", true, 1_400_000], ["2669644269", "BossChecklist", true, 3_300_000],
+  ["2563528791", "DirectionalMelee", false, 115_000], ["3449156562", "CalamityFables", false, 227_000_000],
+].map(([workshopId, name, enabled, size]) => ({ workshopId, name, enabled, size }) as TmodMod);
+const mockPublic: Record<string, PublicStatus> = {};
+const mockSecFixed = new Set<string>();
+let mockSummary: SummaryConfig = { enabled: false, day: 0, hour: 18, phone: true, discord: false, name: "" };
+let mockAutoUpdate: AutoUpdateConfig = { enabled: false, hour: 5, servers: [] };
+let mockJoinNotify: JoinNotify = { enabled: false, leaves: false, phone: true, discord: false, skip: [] };
+const mockMediaListeners = new Set<(p: MediaProgress) => void>();
+let mockMediaCancel = false;
+const mockWorkshop: WorkshopItem[] = [
+  ["2824688072", "Calamity Mod", 1_900_000, "The biggest content mod: new bosses, biomes, items and an endgame."],
+  ["3459129920", "Infernum Mode", 420_000, "Reworks every boss into a harder, more cinematic fight. Needs Calamity."],
+  ["2824688266", "Calamity Mod Music", 1_200_000, "Soundtrack for the Calamity Mod."],
+  ["2563309347", "Magic Storage", 1_700_000, "Store all your items in one searchable network."],
+  ["2619954303", "Recipe Browser", 1_500_000, "Look up any recipe and what an item is used for."],
+  ["2669644269", "Boss Checklist", 1_600_000, "Shows which bosses you've beaten and what comes next."],
+  ["2563528791", "Directional Melee", 90_000, "Swing melee weapons towards the cursor."],
+  ["3449156562", "Calamity Fables", 60_000, "Extra story content for Calamity."],
+  ["2565639705", "Thorium Mod", 1_100_000, "A huge content mod with new classes, bosses and biomes."],
+  ["2563851005", "Fargo's Mutant Mod", 1_300_000, "Buy summons, infinite items and quality-of-life helpers."],
+  ["2563372007", "Alchemist NPC Lite", 700_000, "NPCs that sell potions and ingredients."],
+  ["2570931073", "Wing Slot Extra", 800_000, "A separate slot for wings."],
+].map(([id, title, subscriptions, description]) => ({
+  id, title, subscriptions, description, size: 5_000_000,
+  image: `https://picsum.photos/seed/${id}/96`,
+}) as WorkshopItem);
+let mockMods: McMod[] = [
+  "antixray-neoforge-1.4.8+1.21.1.jar", "appleskin-neoforge-mc1.21-3.0.9.jar", "balm-neoforge-1.21.1-21.0.67.jar",
+  "bookshelf-neoforge-1.21.1-21.1.81.jar", "botanypots-neoforge-1.21.1-21.1.44.jar", "create-1.21.1-6.0.10.jar",
+  "create-aeronautics-bundled-1.21.1-1.3.2.jar", "FarmersDelight-1.21.1-1.3.4.jar", "Jade-1.21.1-NeoForge-15.10.6.jar",
+  "mmoecon-1.1.3+zelezo-counts.1-1.21.1-NeoForge.jar", "prickle-neoforge-1.21.1-21.1.11.jar", "sable-neoforge-1.21.1-2.0.6.jar",
+  "travelersbackpack-neoforge-1.21.1-10.1.41.jar", "waystones-neoforge-1.21.1-21.1.47.jar",
+].map((file, i) => ({ file, enabled: true, size: 300_000 + i * 410_000, sha1: "mock" + i }));
+const now = () => Math.floor(Date.now() / 1000);
+const mockBackups: Record<string, Backup[]> = {
+  jellyfin: [
+    { file: "jellyfin-20261202-030000.tar.gz", size: 41_200_000, created: now() - 86400 - 3600 },
+    { file: "jellyfin-20261201-030000.tar.gz", size: 40_900_000, created: now() - 2 * 86400 - 3600 },
+  ],
+};
+
+const mock: Api = {
+  async mediaPick(folders) {
+    await sleep(300);
+    return folders ? ["/home/you/Videos/Great Show"] : ["/home/you/Downloads/Big.Buck.Bunny.2008.1080p.BluRay.x264.mkv", "/home/you/Downloads/Sintel.2010.720p.mp4"];
+  },
+  async onFileDrop() {
+    return () => {};
+  },
+  async onMediaProgress(cb) {
+    mockMediaListeners.add(cb);
+    return () => mockMediaListeners.delete(cb);
+  },
+  async mediaGuess(paths) {
+    await sleep(300);
+    const items: MediaItem[] = [];
+    for (const p of paths) {
+      if (p.endsWith("Great Show")) {
+        for (let e = 1; e <= 3; e++) items.push({ path: `${p}/Season 1/Great.Show.S01E0${e}.mkv`, size: 900_000_000, kind: "episode", title: "Great Show", year: null, season: 1, episode: e, subs: [] });
+      } else {
+        const name = p.split("/").pop()!.replace(/\.[^.]+$/, "").replace(/[._]/g, " ");
+        const m = /^(.*?)\s(19\d\d|20\d\d)\b/.exec(name);
+        items.push({ path: p, size: 2_400_000_000, kind: "movie", title: m ? m[1] : name, year: m ? Number(m[2]) : null, season: null, episode: null, subs: p.includes("Sintel") ? [[p.replace(/mp4$/, "en.srt"), ".en.srt"]] : [] });
+      }
+    }
+    return items;
+  },
+  async mediaUpload(items) {
+    mockMediaCancel = false;
+    for (let i = 0; i < items.length; i++) {
+      if (mockMediaCancel) { mockMediaListeners.forEach((cb) => cb({ index: i, percent: 0, state: "skipped", message: null })); continue; }
+      for (let p = 0; p <= 100; p += 20) {
+        mockMediaListeners.forEach((cb) => cb({ index: i, percent: p, state: "copying", message: null }));
+        await sleep(250);
+      }
+      mockMediaListeners.forEach((cb) => cb({ index: i, percent: 100, state: "done", message: null }));
+    }
+    return `Added ${items.length} file${items.length === 1 ? "" : "s"} to Jellyfin. Jellyfin is scanning: new things appear in a minute or two.`;
+  },
+  async mediaCancel() {
+    mockMediaCancel = true;
+  },
+  async securityCheck() {
+    await sleep(900);
+    return {
+      checks: [
+        { id: "ssh_password", ok: mockSecFixed.has("ssh") ? true : false, detail: "yes", target: null },
+        { id: "ssh_root", ok: true, detail: "prohibit-password", target: null },
+        { id: "auto_updates", ok: false, detail: "missing", target: null },
+        { id: "pending_updates", ok: false, detail: "3", target: null },
+        { id: "mc_online_mode", ok: true, detail: "true", target: "minecraft" },
+        { id: "mc_whitelist", ok: mockSecFixed.has("mc_whitelist"), detail: "", target: "minecraft" },
+        { id: "tm_password", ok: false, detail: "", target: "terraria" },
+        { id: "docker_risky", ok: true, detail: "", target: null },
+        { id: "nightly", ok: true, detail: "", target: null },
+        { id: "alerts", ok: true, detail: "", target: null },
+      ],
+      tunnels: [{ id: "minecraft", address: "survival.joinmc.link", state: "on" }],
+      jellyfinNoPassword: [],
+    } as SecurityReport;
+  },
+  async securityFix(action) {
+    await sleep(1200);
+    mockSecFixed.add(action);
+    return action === "mc_whitelist" ? "Whitelist is on. 4 players who played before were added, so nobody you know is locked out." : "Done.";
+  },
+  async summaryGet() {
+    await sleep(300);
+    return { config: { ...mockSummary }, hasPhone: true, hasDiscord: true };
+  },
+  async summarySet(config) {
+    await sleep(600);
+    mockSummary = { ...config };
+  },
+  async summarySendNow(config) {
+    await sleep(1500);
+    return `Weekly summary · ${config.name || "Your homelab"}\n🎮 31 h played this week by 4 players\n   • Survival World: 22 h\n   • Terraria (Infernum): 9.0 h\n🏆 Most played: Alex (12 h), Sam (9.5 h), Jo (6.0 h)\n👋 New this week: Jo\n💾 Backups: 35 saved, all fine\n⬆️ Updated automatically: Jellyfin\n🗄 Disk: 11% used, 398 GB free`;
+  },
+  async autoupdateGet() {
+    await sleep(300);
+    return { config: { ...mockAutoUpdate, servers: [...mockAutoUpdate.servers] }, running: false, recent: [
+      { time: "2026-12-04 05:31:10", result: "UPDATED", id: "jellyfin", detail: "" },
+      { time: "2026-12-04 05:30:40", result: "UP-TO-DATE", id: "n8n", detail: "" },
+      { time: "2026-12-03 05:30:12", result: "SKIPPED", id: "minecraft", detail: "players online: Alex" },
+    ] } as AutoUpdateStatus;
+  },
+  async autoupdateSet(config) {
+    await sleep(600);
+    mockAutoUpdate = { ...config, servers: [...config.servers] };
+  },
+  async autoupdateRunNow() {
+    await sleep(400);
+  },
+  async joinNotifyGet() {
+    await sleep(300);
+    return { config: { ...mockJoinNotify, skip: [...mockJoinNotify.skip] }, hasPhone: true, hasDiscord: false };
+  },
+  async joinNotifySet(config) {
+    await sleep(800);
+    mockJoinNotify = { ...config, skip: [...config.skip] };
+  },
+  async jfDashboard() {
+    await sleep(600);
+    const h = (n: number) => new Date(Date.now() - n * 3600_000).toISOString();
+    return {
+      base: "https://picsum.photos/seed",
+      counts: { movies: 214, shows: 18, episodes: 642 },
+      watching: [{ user: "alex", title: "Great Show S01E03", device: "Living room TV", percent: 42, paused: false }],
+      recent: [
+        { id: "bunny", kind: "movie", title: "Big Buck Bunny", detail: "2008", added: h(0.3), newEpisodes: 0 },
+        { id: "great", kind: "show", title: "Great Show", detail: "S01E03 The Third", added: h(0.5), newEpisodes: 3 },
+        { id: "sintel", kind: "movie", title: "Sintel", detail: "2010", added: h(5), newEpisodes: 0 },
+        { id: "tears", kind: "movie", title: "Tears of Steel", detail: "2012", added: h(30), newEpisodes: 0 },
+        { id: "spring", kind: "movie", title: "Spring", detail: "2019", added: h(80), newEpisodes: 0 },
+        { id: "nature", kind: "show", title: "Nature Walks", detail: "S02E01 Forest", added: h(200), newEpisodes: 1 },
+        { id: "cosmos", kind: "movie", title: "Cosmos Laundromat", detail: "2015", added: h(400), newEpisodes: 0 },
+      ],
+    } as JfDashboard;
+  },
+  async healthCheck() {
+    await sleep(700);
+    return [
+      { level: "warn", kind: "crash", target: "n8n", title: "n8n has restarted 4 times", detail: "It crashed and came back on its own. Worth a look at its logs." },
+      { level: "info", kind: "reboot", target: null, title: "The server wants a restart", detail: "Updates were installed that only take effect after a reboot." },
+    ] as HealthIssue[];
+  },
+  async publicStatus(id) {
+    await sleep(500);
+    return mockPublic[id] ?? { state: "off" };
+  },
+  async publicSet(id, on) {
+    await sleep(2500);
+    mockPublic[id] = on ? { state: "on", address: id === "minecraft" ? "survival.joinmc.link" : `example-${id}.gl.at.ply.gg:41234` } : { state: "off" };
+    return mockPublic[id];
+  },
+  async appUpdateInfo() {
+    await sleep(100);
+    return { canUpdate: true, fromLauncher: true, newerCode: true, installedAt: Math.floor(Date.now() / 1000) - 7200, project: "/home/you/Projects/homelab-manager-v2" };
+  },
+  async appUpdate() {
+    await sleep(4000);
+    return "Updated. Restart the app to use the new version.";
+  },
+  async appRestart() {
+    location.reload();
+  },
+  async checkConnection() {
+    await sleep(400);
+    if (offline) throw "Your SSH key is locked. Run `ssh-add` in a terminal, or start the app from a terminal where ssh already works.";
+    return { host: "debian", dockerVersion: "29.8.1" };
+  },
+  async listServices() {
+    await sleep(250);
+    if (offline) throw "Can't reach the server (debian). Is it switched on and on the network?";
+    return mockServices.map((s) => ({ ...s }));
+  },
+  async serviceAction(id, action) {
+    await sleep(1500);
+    const s = mockServices.find((x) => x.id === id);
+    if (!s) throw `'${id}' isn't a stack in /opt/homelab.`;
+    if (action === "stop") Object.assign(s, { state: "stopped", status: "Exited (0) just now" });
+    else Object.assign(s, { state: "running", status: "Up 1 second" });
+  },
+  async getLogs(id, lines) {
+    await sleep(200);
+    // A fake log that grows by a line every couple of seconds.
+    const start = Date.now() - 60 * 60 * 1000;
+    const count = Math.min(lines, 120 + Math.floor((Date.now() % 600000) / 2000));
+    const samples = [
+      "[INFO] Server started on port 7777",
+      "[INFO] Player Sam joined the game",
+      "[WARN] Can't keep up! Is the server overloaded?",
+      "[INFO] Saving world…",
+      "[INFO] World saved",
+      "[ERROR] Failed to load mod config: file not found",
+      `[INFO] ${id}: health check OK`,
+    ];
+    return Array.from({ length: count }, (_, i) => {
+      const t = new Date(start + i * 30000).toISOString();
+      return `${t} ${samples[(i * 3 + Math.floor(i / 5)) % samples.length]}`;
+    }).join("\n") + "\n";
+  },
+  async getStats() {
+    await sleep(600);
+    if (offline) throw "Can't reach the server (debian).";
+    const wobble = (base: number, spread: number) => Math.max(0, base + (Math.random() - 0.5) * spread);
+    const GiB = 1024 ** 3;
+    const running = new Set(mockServices.filter((s) => s.state === "running").map((s) => s.id));
+    const all = [
+      { name: "jellyfin", cpuPercent: wobble(3, 4), memUsed: 410 * 1024 ** 2 },
+      { name: "n8n", cpuPercent: wobble(0.5, 0.6), memUsed: 390 * 1024 ** 2 },
+      { name: "terraria", cpuPercent: wobble(28, 20), memUsed: 2.1 * GiB },
+      { name: "minecraft", cpuPercent: wobble(45, 30), memUsed: 4.6 * GiB },
+      { name: "rust", cpuPercent: wobble(35, 20), memUsed: 5.8 * GiB },
+    ];
+    return {
+      host: {
+        cpuPercent: wobble(24, 12), cpuCores: 4, load1: wobble(0.9, 0.4),
+        memTotal: 11.6 * GiB, memUsed: wobble(9.4 * GiB, 0.3 * GiB),
+        diskTotal: 446 * GiB, diskUsed: 47 * GiB, uptimeSecs: 4 * 86400 + 8 * 3600,
+      },
+      containers: all.filter((c) => running.has(c.name)),
+    };
+  },
+  async updateService(id) {
+    await sleep(3000);
+    if (!mockServices.some((s) => s.id === id)) throw `'${id}' isn't a stack in /opt/homelab.`;
+    return { updated: id === "n8n" };
+  },
+  async backupService(id) {
+    await sleep(2500);
+    const d = new Date();
+    const p = (n: number) => String(n).padStart(2, "0");
+    const file = `${id}-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.tar.gz`;
+    (mockBackups[id] ??= []).unshift({ file, size: 30_000_000 + Math.random() * 20_000_000, created: now() });
+    mockBackups[id] = mockBackups[id].slice(0, 7);
+    return file;
+  },
+  async listBackups(id) {
+    await sleep(300);
+    return [...(mockBackups[id] ?? [])];
+  },
+  async restoreBackup(id, file) {
+    await sleep(3000);
+    const list = (mockBackups[id] ??= []);
+    if (!list.some((b) => b.file === file)) throw `Backup ${file} wasn't found on the server.`;
+    // Like the real thing: replace any older safety copy with a fresh one.
+    mockBackups[id] = list.filter((b) => !b.file.includes("before-restore") || b.file === file);
+    mockBackups[id].unshift({ file: `${id}-before-restore-${Date.now()}.tar.gz`, size: 35_000_000, created: now() });
+  },
+  async tmList() {
+    await sleep(500);
+    return mockTmod.map((m) => ({ ...m })).sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+  },
+  async tmSetEnabled(name, enabled) {
+    await sleep(300);
+    const m = mockTmod.find((x) => x.name === name);
+    if (m) m.enabled = enabled;
+  },
+  async tmInstall(link) {
+    await sleep(2500);
+    const id = /(\d{6,12})/.exec(link)?.[1];
+    if (!id) throw "That doesn't look like a Steam Workshop link or ID.";
+    const name = mockWorkshop.find((w) => w.id === id)?.title.replace(/[^A-Za-z]/g, "") ?? `WorkshopMod${id.slice(-4)}`;
+    mockTmod.push({ workshopId: id, name, enabled: true, size: 3_000_000 });
+    return name;
+  },
+  async tmRemove(workshopId) {
+    await sleep(500);
+    mockTmod = mockTmod.filter((m) => m.workshopId !== workshopId);
+  },
+  async tmUpdateAll() {
+    await sleep(3000);
+  },
+  async tmWorkshopInfo(ids) {
+    await sleep(400);
+    return mockWorkshop.filter((w) => ids.includes(w.id));
+  },
+  async tmSearch(query) {
+    await sleep(600);
+    const q = query.trim().toLowerCase();
+    return q ? mockWorkshop.filter((w) => w.title.toLowerCase().includes(q) || w.description.toLowerCase().includes(q)) : mockWorkshop;
+  },
+  async gameSettings(id) {
+    await sleep(400);
+    const g = mockGames[id];
+    if (!g) throw `No game settings for '${id}'.`;
+    return JSON.parse(JSON.stringify(g));
+  },
+  async gameSettingsSave(id, values) {
+    await sleep(600);
+    for (const f of mockGames[id].fields) if (f.key in values) f.value = values[f.key];
+    return id === "rust" ? "Saved. Rust picked up the new settings." : "Saved. Restart the server to apply.";
+  },
+  async gameWorldLoad(id, world) {
+    await sleep(1500);
+    mockGames[id].worlds.forEach((w) => (w.current = w.id === world));
+    return `Loaded ${world}. The server is restarting with it. Backup made first.`;
+  },
+  async gameWorldNew(id, w) {
+    await sleep(1800);
+    const g = mockGames[id];
+    g.worlds.forEach((x) => (x.current = false));
+    const idv = id === "rust" ? `${w.size}:${w.seed}` : id === "terraria" ? `${w.name}.wld` : w.name;
+    g.worlds.unshift({ id: idv, name: id === "rust" ? `Map ${w.seed} (size ${w.size})` : w.name, detail: "new, generating…", current: true });
+    return `Set up the new world ${w.name}. The old world is kept. Backup made first.`;
+  },
+  async offsiteStatus() {
+    await sleep(200);
+    return { ...mockOffsite };
+  },
+  async offsiteSet(enabled, dest) {
+    await sleep(200);
+    Object.assign(mockOffsite, { enabled, dest });
+  },
+  async offsiteCopy() {
+    await sleep(2500);
+    const last = { time: Math.floor(Date.now() / 1000), ok: true, files: 2, bytes: 640_000_000, error: null };
+    Object.assign(mockOffsite, { lastCopy: last, storedBytes: mockOffsite.storedBytes + last.bytes, storedFiles: mockOffsite.storedFiles + 2 });
+    return last;
+  },
+  async catalogList() {
+    await sleep(200);
+    const t = (id: string, name: string, category: "game" | "app", description: string, memoryGb: number, ports: [number, string][], inputs: CatalogTemplate["inputs"], connect: string): CatalogTemplate =>
+      ({ id, name, category, description, memoryGb, ports: ports.map(([port, proto]) => ({ port, proto })), inputs, connect });
+    return [
+      t("valheim", "Valheim", "game", "Viking survival co-op. Dedicated server with automatic updates and backups of the world.", 4, [[2456, "udp"], [2457, "udp"]], [
+        { key: "SERVER_NAME", label: "Server name", kind: "text", default: "Homelab Valheim", optional: false, help: "Shown in the server list." },
+        { key: "WORLD_NAME", label: "World name", kind: "text", default: "Dedicated", optional: false, help: "" },
+        { key: "SERVER_PASS", label: "Password", kind: "password", default: "", optional: false, help: "At least 5 characters." },
+      ], "In Valheim: Join game → Add server → 192.168.1.50:2456."),
+      t("palworld", "Palworld", "game", "Creature-collecting survival. Heavy on memory: plan for 8 GB or more.", 10, [[8211, "udp"], [27015, "udp"]], [], "Join 192.168.1.50:8211."),
+      t("factorio", "Factorio", "game", "Factory-building. Light on memory; makes a new map on first start.", 1.5, [[34197, "udp"]], [], "Connect to 192.168.1.50."),
+      t("paper", "Minecraft (Paper)", "game", "A second, plugin-friendly Minecraft server (latest version, no mods).", 3, [[25565, "tcp"]], [], "Add server 192.168.1.50."),
+      t("bedrock", "Minecraft Bedrock", "game", "Minecraft for consoles, phones, tablets and the Windows edition.", 1.5, [[19132, "udp"]], [], "Add server 192.168.1.50 port 19132."),
+      t("satisfactory", "Satisfactory", "game", "Co-op factory building in 3D. Needs a lot of memory: plan for 8 GB or more.", 8, [[7778, "udp"], [7778, "tcp"], [8888, "tcp"]], [
+        { key: "MAXPLAYERS", label: "Max players", kind: "number", default: "4", optional: false, help: "1 to 8 works best." },
+      ], "Server Manager → Add Server → 192.168.1.50 port 7778."),
+      t("zomboid", "Project Zomboid", "game", "Zombie survival sandbox. Build, loot and survive together for as long as you can.", 4, [[16261, "udp"], [16262, "udp"]], [
+        { key: "SERVER_NAME", label: "World name", kind: "text", default: "homelab", optional: false, help: "Letters and numbers only." },
+        { key: "SERVER_PASSWORD", label: "Password", kind: "password", default: "", optional: true, help: "Leave empty for no password." },
+        { key: "MAX_PLAYERS", label: "Max players", kind: "number", default: "8", optional: false, help: "1 to 32." },
+      ], "Join → add 192.168.1.50 port 16261."),
+      t("enshrouded", "Enshrouded", "game", "Survival and building in a fog-covered fantasy world, up to 16 players.", 6, [[15636, "udp"], [15637, "udp"]], [], "Search for the server name in Join."),
+      t("vrising", "V Rising", "game", "Vampire survival: build a castle, hunt bosses and raid (or don't) with friends.", 5, [[9876, "udp"], [9877, "udp"]], [], "Direct Connect → 192.168.1.50:9876."),
+      t("corekeeper", "Core Keeper", "game", "Cosy underground mining and crafting, up to 8 players. Light on memory, no router setup needed.", 1.5, [], [], "Join with the Game ID from the Logs tab."),
+      t("sevendays", "7 Days to Die", "game", "Zombie survival with crafting and base building; every 7th night a horde attacks.", 8, [[26900, "tcp"], [26900, "udp"]], [], "Connect to IP → 192.168.1.50 port 26900."),
+      t("cs2", "Counter-Strike 2", "game", "A private CS2 server for matches with friends. The first start downloads about 60 GB.", 3, [[27015, "tcp"], [27015, "udp"]], [], "connect 192.168.1.50:27015"),
+      t("modpack", "Minecraft modpack", "game", "Any modpack from Modrinth (Cobblemon, Fabulously Optimized, Better MC…), set up automatically.", 5, [[25568, "tcp"]], [
+        { key: "MODPACK", label: "Modrinth modpack", kind: "text", default: "cobblemon-fabric", optional: false, help: "The name at the end of its Modrinth link." },
+      ], "Add Server → 192.168.1.50:25568."),
+      t("adguard", "AdGuard Home", "app", "Blocks ads and trackers for every device on your network (phones and TVs too) by acting as their DNS server.", 0.2, [[53, "udp"], [53, "tcp"], [3000, "tcp"]], [], "Open http://192.168.1.50:3000 for the setup, then set your router's DNS to 192.168.1.50."),
+      t("playit", "playit.gg tunnel", "app", "Lets friends without Tailscale join your game servers over the internet, without opening router ports. Free.", 0.05, [], [
+        { key: "SECRET_KEY", label: "playit secret key", kind: "password", default: "", optional: false, help: "From playit.gg → Agents → Add agent → Docker." },
+      ], "Add a tunnel per game at playit.gg, then put the address in the game's How to join box."),
+      t("jellyseerr", "Jellyseerr", "app", "Request films and series for Jellyfin.", 0.3, [[5055, "tcp"]], [], "Open http://192.168.1.50:5055."),
+      t("nextcloud", "Nextcloud", "app", "Your own Google Drive / Dropbox: files, photos, calendar and contacts.", 0.6, [[8088, "tcp"]], [], "Open http://192.168.1.50:8088."),
+      t("mealie", "Mealie", "app", "Recipe manager and meal planner.", 0.5, [[9925, "tcp"]], [], "Open http://192.168.1.50:9925."),
+      t("uptime-kuma", "Uptime Kuma", "app", "Watches websites and services and tells you when one goes down.", 0.3, [[3001, "tcp"]], [], "Open http://192.168.1.50:3001."),
+      t("homeassistant", "Home Assistant", "app", "Smart-home hub: lights, sensors, automations.", 0.8, [[8123, "tcp"]], [], "Open http://192.168.1.50:8123."),
+      t("navidrome", "Navidrome", "app", "Your own music streaming from a folder of music files.", 0.3, [[4533, "tcp"]], [
+        { key: "MUSIC_DIR", label: "Music folder on the server", kind: "path", default: "/home/you/Music", optional: false, help: "An existing folder on the Debian server." },
+      ], "Open http://192.168.1.50:4533."),
+      t("audiobookshelf", "Audiobookshelf", "app", "Audiobooks and podcasts, with progress sync and phone apps.", 0.4, [[13378, "tcp"]], [], "Open http://192.168.1.50:13378."),
+      t("syncthing", "Syncthing", "app", "Keeps folders in sync between your PC, phone and the server.", 0.3, [[8384, "tcp"]], [], "Open http://192.168.1.50:8384."),
+    ];
+  },
+  async catalogAddCustom(id, compose, _env, start) {
+    await sleep(2000);
+    if (!/^[a-z0-9_-]{1,32}$/.test(id)) throw "The name can only use lowercase letters, numbers, - and _ (max 32 characters).";
+    if (!/^services:\s*$/m.test(compose)) throw 'That doesn\'t look like a compose file: it needs a "services:" section.';
+    if (mockServices.some((s) => s.id === id)) throw `There's already a server called ${id}. Pick another name.`;
+    mockServices.push({ id, containers: [id], name: id, url: null, state: start ? "running" : "stopped", status: start ? "Up 1 second" : "Created", image: id, ports: [] });
+    return `${id} added. It's in /opt/homelab/${id} and gets backups, logs, updates and alerts like the others.`;
+  },
+  async catalogAdd(template, _values, start) {
+    await sleep(2000);
+    if (mockServices.some((s) => s.id === template)) throw `${template} is already added.`;
+    mockServices.push({ id: template, containers: [template], name: template, url: null, state: start ? "running" : "stopped", status: start ? "Up 1 second" : "Created", image: template, ports: [] });
+    return `${template} added. Open its card to manage it.`;
+  },
+  async catalogRemove(id) {
+    await sleep(1000);
+    const i = mockServices.findIndex((s) => s.id === id);
+    if (i >= 0) mockServices.splice(i, 1);
+    return `Removed ${id}. Its files are kept in /opt/homelab/.trash.`;
+  },
+  async alertsStatus() {
+    await sleep(300);
+    return { ...mockAlerts, checks: { ...mockAlerts.checks } };
+  },
+  async alertsSet(enabled, checks, diskPct, memPct, discordWebhook, announce) {
+    await sleep(700);
+    Object.assign(mockAlerts, { enabled, checks, diskPct, memPct, discordWebhook, announce, url: mockAlerts.url ?? "https://ntfy.sh/homelab-example-topic" });
+  },
+  async brandSet(name, icon, color, theme) {
+    await sleep(200);
+    Object.assign(mockSettings, { name, icon, color, theme, welcomed: true });
+  },
+  async welcomeReset() {
+    mockSettings.welcomed = false;
+  },
+  async setWindowTitle(title) {
+    document.title = title;
+  },
+  async settingsGet() {
+    await sleep(150);
+    return { ...mockSettings };
+  },
+  async settingsSet(sshHost, lanIp, tailscaleIp) {
+    await sleep(300);
+    Object.assign(mockSettings, { sshHost, lanIp, tailscaleIp });
+  },
+  async setupKey() {
+    await sleep(400);
+    return { path: "/home/you/.ssh/homelab_manager_ed25519", publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleOnlyNotARealKey homelab-manager@pc", created: true };
+  },
+  async setupCheck(host) {
+    await sleep(900);
+    mockSetupTries++;
+    if (!host.includes("@") && host !== "debian") return { connected: false, error: "Can't reach that address.", hostname: "", user: "", home: "", docker: false, dockerAccess: false, homelabDir: false, lanIps: [], tailscale: null };
+    return { connected: true, error: null, hostname: "debian", user: "alex", home: "/home/you", docker: true, dockerAccess: mockSetupTries > 1, homelabDir: mockSetupTries > 1, lanIps: ["192.168.1.50"], tailscale: "100.100.10.20" };
+  },
+  async setupSave(sshHost, useAppKey, lanIp, tailscaleIp, serverHome) {
+    await sleep(300);
+    Object.assign(mockSettings, { sshHost, useAppKey, lanIp, tailscaleIp, serverHome, setupDone: true });
+  },
+  async setupMarkDone() {
+    mockSettings.setupDone = true;
+  },
+  async settingsProbe() {
+    await sleep(600);
+    return { hostname: "debian", addresses: ["192.168.1.50", "172.17.0.1"], tailscale: "100.100.10.20" };
+  },
+  async schedulesList() {
+    await sleep(300);
+    return mockSchedules.map((s) => ({ ...s, days: [...s.days] }));
+  },
+  async schedulesSave(list) {
+    await sleep(500);
+    mockSchedules = list.map((s) => ({ ...s }));
+  },
+  async diskReport() {
+    await sleep(700);
+    const GB = 1e9;
+    return {
+      total: 478 * GB, used: 52 * GB,
+      backups: [["minecraft", 3.4 * GB], ["jellyfin", 0.25 * GB], ["n8n", 0.01 * GB], ["terraria", 0.12 * GB], ["premigration", 0.7 * GB]],
+      trash: mockTrash.map((t) => [t, 0.4 * GB] as [string, number]),
+      imagesTotal: 14.2 * GB, imagesReclaimable: mockImagesClean ? 0 : 4.6 * GB,
+      leftovers: mockLeftovers.map((p) => ({ path: p, what: "Leftover from the move to Docker", size: 0.7 * GB })),
+    };
+  },
+  async diskClean(what) {
+    await sleep(1200);
+    if (what === "images") mockImagesClean = true;
+    else if (what === "trash") mockTrash = [];
+    else mockLeftovers = mockLeftovers.filter((p) => p !== what);
+    return what === "images" ? "Removed unused Docker images." : what === "trash" ? "Emptied the trash." : `Deleted ${what}.`;
+  },
+  async alertsTest() {
+    await sleep(800);
+    if (!mockAlerts.enabled) throw "Turn alerts on first.";
+  },
+  async versionsInfo(id) {
+    await sleep(500);
+    if (id === "rust") return { kind: "rust", product: "Rust", current: null, latest: null, available: [], note: "Rust installs the newest version from Steam every time it starts, so Update = Restart. Steam doesn't offer older Rust versions." };
+    if (id === "terraria") return { kind: "tmodloader", product: "tModLoader", current: mockVer.terraria ?? "v2026.9.3.1", latest: "v2026.10.3.1", available: ["v2026.10.3.1", "v2026.9.3.1", "v2026.8.3.0", "v2026.7.3.2"], note: "Players' tModLoader must match the server. After switching, use \"Update all mods\" in the Mods tab." };
+    if (id === "minecraft") return { kind: "neoforge", product: "NeoForge", current: mockVer.minecraft ?? "21.1.247", latest: "21.1.251", available: ["21.1.251", "21.1.250", "21.1.249", "21.1.247", "21.1.240"], note: "Only NeoForge 21.1.x is listed: all for the same Minecraft version, so your mods and world keep working." };
+    return { kind: "docker", product: id, current: mockVer[id] ?? "latest (10.11.3)", latest: "10.11.4", available: ["latest", "10.11.4", "10.11.3", "10.10.7"], note: `Versions are tags of the ${id} Docker image.` };
+  },
+  async versionsSwitch(id, version) {
+    await sleep(3000);
+    mockVer[id] = version;
+    return id === "rust" ? "Rust restarted and installed the newest version from Steam." : `Switched to ${version}. Backup made first.`;
+  },
+  async jfStatus() {
+    await sleep(400);
+    if (!mockJf.key) return { needsKey: true };
+    return {
+      server: { name: "Media", version: "12.1.0" },
+      libraries: mockJf.libs,
+      theme: mockJf.theme,
+      gpu: mockJf.gpu,
+      plugins: mockJf.plugins.map((name) => ({ name, version: "1.0", status: "Active" })),
+    };
+  },
+  async jfSetKey(key) {
+    await sleep(300);
+    if (!/^[A-Za-z0-9_-]{16,128}$/.test(key.trim())) throw "That doesn't look like a Jellyfin API key.";
+    mockJf.key = true;
+  },
+  async jfApply(action, opts) {
+    await sleep(1500);
+    if (action === "theme") { mockJf.theme = opts.css ? "homelab" : ""; return opts.css ? "Theme applied. Reload Jellyfin (Ctrl+Shift+R)." : "Theme removed."; }
+    if (action === "plugins") { mockJf.plugins.push(...(opts.plugins ?? [])); return `Installed ${(opts.plugins ?? []).join(", ")}. Jellyfin is restarting.`; }
+    if (action === "gpu") { mockJf.gpu = "vaapi"; return "Hardware transcoding is on (VA-API, Intel i965 driver). The GPU decodes: h264, mpeg2video, vc1."; }
+    mockJf.libs.push(...(opts.libraries ?? []).map((l) => ({ name: l.name, type: l.kind, paths: [l.path] })));
+    return `Added ${(opts.libraries ?? []).map((l) => l.name).join(", ")}. Jellyfin is scanning them now.`;
+  },
+  async statusGet() {
+    await sleep(300);
+    return { ...mockStatus, config: mockStatus.config ? { ...mockStatus.config, servers: [...mockStatus.config.servers] } : null };
+  },
+  async statusSave(enabled, config) {
+    await sleep(1200);
+    Object.assign(mockStatus, { enabled, config });
+    return enabled ? `Status page is live at ${mockStatus.url} (updates every 2 minutes).` : "Status page turned off.";
+  },
+  async ipbanList() {
+    await sleep(200);
+    return mockBans2.map((b) => ({ ...b }));
+  },
+  async ipbanAdd(ip, note) {
+    await sleep(800);
+    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) throw "That isn't an IPv4 address (like 85.12.4.9).";
+    if (ip.startsWith("100.")) throw "That's a Tailscale address: remove them from your tailnet instead.";
+    if (!mockBans2.some((b) => b.ip === ip)) mockBans2.push({ ip, note, date: new Date().toISOString().slice(0, 10) });
+    return `Blocked ${ip}: it can't reach any of your servers now.`;
+  },
+  async ipbanRemove(ip) {
+    await sleep(600);
+    mockBans2 = mockBans2.filter((b) => b.ip !== ip);
+    return `Unblocked ${ip}.`;
+  },
+  async playersHistory() {
+    await sleep(400);
+    if (!mockTracking) return { tracking: false, players: [] };
+    const iso = (hAgo: number) => new Date(Date.now() - hAgo * 3600000).toISOString().slice(0, 19);
+    const s = (startH: number, endH: number | null, ip: string) => ({ start: iso(startH), end: endH === null ? null : iso(endH), secs: Math.round(((startH - (endH ?? 0)) * 3600)), ip });
+    return {
+      tracking: true,
+      players: [
+        { name: "Sam", steamId: null, ips: ["192.168.0.20"], firstSeen: iso(300), lastSeen: iso(0), sessions: 14, totalSecs: 162000, online: true,
+          recent: [s(0.9, null, "192.168.0.20"), s(26, 23.5, "192.168.0.20"), s(50, 47, "192.168.0.20")] },
+        { name: "Bob_2", steamId: null, ips: ["85.12.4.9", "85.12.4.33"], firstSeen: iso(120), lastSeen: iso(5), sessions: 6, totalSecs: 41000, online: false,
+          recent: [s(8, 5, "85.12.4.9"), s(30, 28.2, "85.12.4.33")] },
+        { name: "Alex", steamId: null, ips: ["100.101.7.3"], firstSeen: iso(400), lastSeen: iso(96), sessions: 2, totalSecs: 5400, online: false,
+          recent: [s(97.5, 96, "100.101.7.3")] },
+      ],
+    };
+  },
+  async playersTrackingEnable() {
+    await sleep(1500);
+    mockTracking = true;
+  },
+  async playersSnapshot(game) {
+    await sleep(500);
+    const t = (minAgo: number) => new Date(Date.now() - minAgo * 60000).toISOString();
+    const rust = game === "rust";
+    const online = mockOnline[game] ?? [];
+    return {
+      online: online.map((p) => ({ ...p })),
+      events: [
+        { time: t(1), kind: "chat", player: "Sam", text: "anyone want to raid tonight?" },
+        { time: t(3), kind: "warn", player: "xX_Sus_Xx", text: rust ? "Kicking xX_Sus_Xx[76561198000000099]: FlyHack Violation Level 3" : "xX_Sus_Xx moved too quickly! 18,0,4" },
+        { time: t(4), kind: "join", player: "xX_Sus_Xx", text: "joined" },
+        { time: t(12), kind: "chat", player: "Bob", text: "gg" },
+        { time: t(25), kind: "join", player: "Bob", text: "joined" },
+        { time: t(40), kind: "leave", player: "Alex", text: "left" },
+        { time: t(55), kind: "join", player: "Sam", text: "joined" },
+      ],
+      bans: mockBans[game] ?? [],
+      whitelist: game === "minecraft" ? [...mockWhitelist] : null,
+      actions: game === "minecraft" ? ["kick", "ban", "unban", "whitelist_add", "whitelist_remove"] : game === "rust" ? ["kick", "ban", "unban"] : ["kick", "ban"],
+      notes: game === "terraria" ? ["The console pipe isn't set up yet, so the live list and kick/ban can't work. See \"Terraria console\" in the README (one restart)."] : [],
+    };
+  },
+  async playersAction(game, action, id, name, reason) {
+    await sleep(600);
+    const list = (mockOnline[game] ??= []);
+    if (action === "kick" || action === "ban") mockOnline[game] = list.filter((p) => p.id !== id);
+    if (action === "ban") (mockBans[game] ??= []).push({ id, name, reason: reason || null });
+    if (action === "unban") mockBans[game] = (mockBans[game] ?? []).filter((b) => b.id !== id);
+    if (action === "whitelist_add" && !mockWhitelist.includes(name)) mockWhitelist.push(name);
+    if (action === "whitelist_remove") mockWhitelist = mockWhitelist.filter((n) => n !== name);
+    return `Done: ${action.replace("_", " ")} ${name}.`;
+  },
+  async rustList() {
+    await sleep(400);
+    return mockRust.map((p) => ({ ...p })).sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+  },
+  async rustSetEnabled(name, enabled) {
+    await sleep(300);
+    const p = mockRust.find((x) => x.name === name);
+    if (p) p.enabled = enabled;
+  },
+  async rustRemove(name) {
+    await sleep(300);
+    mockRust = mockRust.filter((p) => p.name !== name);
+  },
+  async rustInstall(url) {
+    await sleep(1200);
+    const name = /plugins\/(\w+)\.cs$/.exec(url)?.[1];
+    if (!name) throw "Only plugins from umod.org can be installed.";
+    mockRust = mockRust.filter((p) => p.name !== name);
+    mockRust.push({ name, enabled: true, size: 40_000, version: "1.0.0", author: "someone" });
+    return name;
+  },
+  async rustSearch(query, page) {
+    // The browser preview asks uMod directly (the real app goes through the server).
+    const q = new URLSearchParams({ query, page: String(page), sort: "title", sortdir: "asc", "categories[]": "rust" });
+    const r = await fetch(`https://umod.org/plugins/search.json?${q}`);
+    if (!r.ok) throw `uMod answered ${r.status}`;
+    return r.text();
+  },
+  async nightlyStatus() {
+    await sleep(300);
+    return { ...mockNightly, results: [...mockNightly.results] };
+  },
+  async nightlySet(enabled, hour) {
+    await sleep(800);
+    Object.assign(mockNightly, { enabled, hour: enabled ? hour : null });
+  },
+  async nightlyRunNow() {
+    await sleep(400);
+    mockNightly.running = true;
+    setTimeout(() => {
+      const ts = new Date().toISOString().slice(0, 19).replace("T", " ");
+      Object.assign(mockNightly, {
+        running: false,
+        lastRun: ts,
+        results: mockServices.map((s) => ({ id: s.id, ok: true, detail: `${s.id}-${ts.replace(/[-: ]/g, "").slice(0, 8)}-${ts.replace(/[-: ]/g, "").slice(8)}.tar.gz` })),
+      });
+    }, 6000);
+  },
+  async mcInfo() {
+    return { loader: "neoforge", gameVersion: "1.21.1" };
+  },
+  async mcListMods() {
+    await sleep(400);
+    return mockMods.map((m) => ({ ...m })).sort((a, b) => a.file.toLowerCase().localeCompare(b.file.toLowerCase()));
+  },
+  async mcSetEnabled(file, enabled) {
+    await sleep(300);
+    const m = mockMods.find((x) => x.file === file);
+    if (!m) throw `${file} wasn't found.`;
+    m.enabled = enabled;
+  },
+  async mcRemoveMod(file) {
+    await sleep(300);
+    mockMods = mockMods.filter((x) => x.file !== file);
+  },
+  async mcInstallUrl(_url, file) {
+    await sleep(1200);
+    mockMods = mockMods.filter((x) => x.file !== file);
+    mockMods.push({ file, enabled: true, size: 2_000_000, sha1: "new-" + file });
+  },
+  async mcUploadMod(file) {
+    await sleep(800);
+    if (!file.name.endsWith(".jar")) throw `${file.name} isn't a valid .jar file.`;
+    mockMods.push({ file: file.name, enabled: true, size: file.size, sha1: "up-" + file.name });
+  },
+  async openUrl(url) {
+    window.open(url, "_blank");
+  },
+};
+
+export const api: Api = inTauri ? real : mock;
+
+export function errorText(e: unknown): string {
+  if (typeof e === "string") return e;
+  if (e instanceof Error) return e.message;
+  return String(e);
+}

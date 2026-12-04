@@ -1,0 +1,86 @@
+// Tiny client for Modrinth's public API (no account or key needed).
+// Docs: https://docs.modrinth.com/api/
+
+const API = "https://api.modrinth.com/v2";
+
+export interface Hit {
+  project_id: string;
+  slug: string;
+  title: string;
+  description: string;
+  author: string;
+  downloads: number;
+  icon_url: string | null;
+}
+
+export interface ModFile {
+  url: string;
+  filename: string;
+  primary: boolean;
+  hashes: { sha1: string; sha512: string };
+}
+
+export interface Version {
+  id: string;
+  project_id: string;
+  version_number: string;
+  files: ModFile[];
+  dependencies: { project_id: string | null; version_id: string | null; dependency_type: string }[];
+}
+
+export interface Project {
+  id: string;
+  slug: string;
+  title: string;
+  icon_url: string | null;
+}
+
+async function get<T>(path: string): Promise<T> {
+  const r = await fetch(API + path);
+  if (!r.ok) throw `Modrinth answered ${r.status}`;
+  return r.json();
+}
+
+/** Server-compatible mods for this loader + Minecraft version. */
+export function search(query: string, loader: string, gameVersion: string): Promise<{ hits: Hit[] }> {
+  const facets = JSON.stringify([
+    [`categories:${loader}`],
+    [`versions:${gameVersion}`],
+    ["project_type:mod"],
+    ["server_side:required", "server_side:optional"], // skip client-only mods
+  ]);
+  const q = new URLSearchParams({ query, limit: "20", index: query ? "relevance" : "downloads", facets });
+  return get(`/search?${q}`);
+}
+
+/** Newest version of a project that fits the server, or null. */
+export async function latestVersion(projectId: string, loader: string, gameVersion: string): Promise<Version | null> {
+  const q = new URLSearchParams({ loaders: JSON.stringify([loader]), game_versions: JSON.stringify([gameVersion]) });
+  const versions = await get<Version[]>(`/project/${encodeURIComponent(projectId)}/version?${q}`);
+  return versions[0] ?? null;
+}
+
+export function primaryFile(v: Version): ModFile | undefined {
+  return v.files.find((f) => f.primary) ?? v.files[0];
+}
+
+/** Which Modrinth versions the installed jars are (by SHA-1). Unknown jars are simply missing. */
+export async function identify(sha1s: string[]): Promise<Record<string, Version>> {
+  if (sha1s.length === 0) return {};
+  const r = await fetch(`${API}/version_files`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ hashes: sha1s, algorithm: "sha1" }),
+  });
+  if (!r.ok) throw `Modrinth answered ${r.status}`;
+  return r.json();
+}
+
+export async function projects(ids: string[]): Promise<Project[]> {
+  if (ids.length === 0) return [];
+  return get(`/projects?${new URLSearchParams({ ids: JSON.stringify(ids) })}`);
+}
+
+export function compact(n: number): string {
+  return n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n);
+}

@@ -1,0 +1,186 @@
+//! Security page: a read-only check of the server, plus the few fixes the app
+//! can safely make itself (no sudo). Anything needing sudo is shown in the app
+//! as a command for you to run, because the app never handles your password.
+
+use serde::Serialize;
+use serde_json::{json, Value};
+
+use crate::ssh;
+
+/// Gathers facts; prints a JSON list of {id, ok, detail, target}.
+const FACTS: &str = r###"
+import glob, json, os, re, subprocess
+out = []
+def add(id, ok, detail="", target=None):
+    out.append({"id": id, "ok": ok, "detail": str(detail), "target": target})
+def sh(args):
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=60).stdout
+    except Exception:
+        return ""
+
+# --- SSH (sshd uses the first value it finds; Debian reads sshd_config.d first) ---
+seen, readable = {}, True
+for f in sorted(glob.glob("/etc/ssh/sshd_config.d/*.conf")) + ["/etc/ssh/sshd_config"]:
+    try:
+        for line in open(f):
+            line = line.split("#", 1)[0].strip()
+            parts = line.split(None, 1)
+            if len(parts) < 2:
+                continue
+            k, v = parts[0].lower(), parts[1].strip().lower()
+            if k == "match":
+                break
+            seen.setdefault(k, v)
+    except PermissionError:
+        readable = False
+    except OSError:
+        pass
+pw = seen.get("passwordauthentication", "yes")
+add("ssh_password", pw == "no" if readable else None, pw)
+root = seen.get("permitrootlogin", "prohibit-password")
+add("ssh_root", root in ("no", "prohibit-password", "without-password", "forced-commands-only"), root)
+
+# --- Updates ---
+installed = os.path.exists("/usr/bin/unattended-upgrade")
+enabled = False
+for f in glob.glob("/etc/apt/apt.conf.d/*"):
+    try:
+        if re.search(r'Unattended-Upgrade\s+"1"', open(f).read()):
+            enabled = True
+    except OSError:
+        pass
+add("auto_updates", installed and enabled, "installed" if installed else "missing")
+sim = sh(["apt-get", "-s", "-o", "Debug::NoLocking=1", "upgrade"])
+n = sum(1 for l in sim.splitlines() if l.startswith("Inst ") and "security" in l.lower())
+add("pending_updates", n == 0, n)
+
+# --- Minecraft servers ---
+for sid in ("minecraft", "paper", "modpack"):
+    p = "/opt/homelab/%s/data/server.properties" % sid
+    if not os.path.exists(p):
+        continue
+    props = {}
+    for line in open(p, errors="replace"):
+        if "=" in line and not line.startswith("#"):
+            k, v = line.rstrip("\n").split("=", 1)
+            props[k] = v
+    add("mc_online_mode", props.get("online-mode", "true") == "true", props.get("online-mode", "true"), sid)
+    add("mc_whitelist", props.get("white-list") == "true", props.get("enforce-whitelist", ""), sid)
+
+# --- Terraria ---
+tc = os.path.expanduser("~/tModLoaderServer/serverconfig.txt")
+if os.path.exists(tc):
+    pwd = ""
+    for line in open(tc, errors="replace"):
+        if line.startswith("password="):
+            pwd = line.split("=", 1)[1].strip()
+    add("tm_password", bool(pwd), "", "terraria")
+
+# --- Containers with full control of the server ---
+risky = []
+ids = sh(["docker", "ps", "-q"]).split()
+if ids:
+    try:
+        for c in json.loads(sh(["docker", "inspect"] + ids) or "[]"):
+            name = c.get("Name", "").lstrip("/")
+            priv = (c.get("HostConfig") or {}).get("Privileged")
+            sock = any("docker.sock" in (m.get("Source") or "") for m in c.get("Mounts") or [])
+            if priv or sock:
+                risky.append(name + (" (privileged)" if priv else " (controls Docker)"))
+            if name == "vaultwarden":
+                env = (c.get("Config") or {}).get("Env") or []
+                add("vw_signups", "SIGNUPS_ALLOWED=true" not in env, "", "vaultwarden")
+    except Exception:
+        pass
+add("docker_risky", not risky, ", ".join(risky))
+
+# --- Safety net ---
+cron = sh(["crontab", "-l"])
+add("nightly", "# homelab-manager nightly backup" in cron)
+add("alerts", "# homelab-manager alerts" in cron)
+print(json.dumps(out))
+"###;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecurityReport {
+    checks: Value,
+    /// Servers reachable from the internet through playit: [{id, address}]
+    tunnels: Value,
+    /// Jellyfin users without a password (None = couldn't check: no API key).
+    jellyfin_no_password: Option<Vec<String>>,
+}
+
+#[tauri::command]
+pub async fn security_check() -> Result<SecurityReport, String> {
+    let out = ssh::run_with_input("python3 -".into(), FACTS.as_bytes().to_vec()).await?;
+    let checks: Value = serde_json::from_str(out.trim().lines().last().unwrap_or("[]")).map_err(|_| format!("Unexpected answer: {}", out.trim()))?;
+    let tunnels = crate::public::list_tunnels().await.unwrap_or_else(|_| json!([]));
+    let jellyfin_no_password = if crate::settings::load().jellyfin_key.is_some() {
+        crate::jellyfin::run_helper("users", json!({})).await.ok().and_then(|v| {
+            v["noPassword"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+        })
+    } else {
+        None
+    };
+    Ok(SecurityReport { checks, tunnels, jellyfin_no_password })
+}
+
+const MC: [&str; 3] = ["minecraft", "paper", "modpack"];
+
+/// Fixes the app can do itself. `target` is the server id.
+#[tauri::command]
+pub async fn security_fix(action: String, target: String) -> Result<String, String> {
+    match action.as_str() {
+        "mc_online_mode" => {
+            let t = MC.iter().find(|m| **m == target).ok_or("Unknown server.")?;
+            ssh::run(format!("sed -i 's/^online-mode=.*/online-mode=true/' /opt/homelab/{t}/data/server.properties")).await?;
+            Ok("Online mode is on. Restart the server to apply it: only real Minecraft accounts can join after that.".into())
+        }
+        "mc_whitelist" => {
+            let t = MC.iter().find(|m| **m == target).ok_or("Unknown server.")?;
+            let props = format!("/opt/homelab/{t}/data/server.properties");
+            if *t == "minecraft" {
+                // Whitelist everyone who has played before, then switch it on live (no restart).
+                let names = ssh::run(format!(
+                    "awk -F'\\t' '$2==\"{t}\" && $3==\"join\" {{print $4}}' /opt/homelab/players/events.tsv 2>/dev/null | sort -u | head -200"
+                ))
+                .await
+                .unwrap_or_default();
+                let mut cmds: Vec<String> = names
+                    .lines()
+                    .map(str::trim)
+                    .filter(|n| !n.is_empty() && n.len() <= 16 && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+                    .map(|n| format!("whitelist add {n}"))
+                    .collect();
+                let count = cmds.len();
+                cmds.push("whitelist on".into());
+                let out = ssh::run_script(crate::players::mc_rcon_script(&cmds)).await?;
+                ssh::run(format!("sed -i 's/^enforce-whitelist=.*/enforce-whitelist=true/' {props}")).await?;
+                if out.contains("##RCONOFF##") || out.contains("##RCONAUTH##") {
+                    ssh::run(format!("sed -i 's/^white-list=.*/white-list=true/' {props}")).await?;
+                    return Ok("Whitelist switched on in the settings. Restart the Minecraft server to apply it, then add players in the Players tab.".into());
+                }
+                return Ok(format!(
+                    "Whitelist is on. {count} player{} who played before {} added, so nobody you know is locked out. Add new friends in the Players tab.",
+                    if count == 1 { "" } else { "s" },
+                    if count == 1 { "was" } else { "were" }
+                ));
+            }
+            ssh::run(format!("sed -i -e 's/^white-list=.*/white-list=true/' -e 's/^enforce-whitelist=.*/enforce-whitelist=true/' {props}")).await?;
+            Ok("Whitelist switched on. Restart the server to apply it, then add your friends with: whitelist add <name> (Players tab or console).".into())
+        }
+        "vw_signups" => {
+            if target != "vaultwarden" {
+                return Err("Unknown server.".into());
+            }
+            ssh::run(
+                "cd /opt/homelab/vaultwarden && sed -i 's/SIGNUPS_ALLOWED: \"true\"/SIGNUPS_ALLOWED: \"false\"/' compose.yaml && docker compose up -d >/dev/null 2>&1 && echo ok".into(),
+            )
+            .await?;
+            Ok("Sign-ups are closed. Existing accounts keep working; nobody new can make one.".into())
+        }
+        _ => Err("That one has to be fixed by hand.".into()),
+    }
+}

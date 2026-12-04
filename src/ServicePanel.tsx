@@ -1,0 +1,119 @@
+import { useEffect, type ReactNode } from "react";
+import { Archive, Globe, Plug, Puzzle, ScrollText, Sparkles, Users, Clapperboard } from "lucide-react";
+import { BackupsView } from "./BackupsView";
+import { GameSettingsView } from "./GameSettingsView";
+import { MediaAdder } from "./MediaAdder";
+import { JellyfinView } from "./JellyfinView";
+import { LogsView } from "./LogsView";
+import { ModsView } from "./ModsView";
+import { OverviewView } from "./OverviewView";
+import { PlayersView } from "./PlayersView";
+import { RustPluginsView } from "./RustPluginsView";
+import { ART, ArtImage, DEFAULT_ART, STATE_LABEL } from "./ServiceCard";
+import { TmodView } from "./TmodView";
+import { api } from "./api";
+import type { Action, Job, Service } from "./types";
+
+export type PanelTab = "overview" | "players" | "settings" | "customise" | "media" | "mods" | "logs" | "maintenance";
+
+/** Services with a mod manager. */
+export const HAS_MODS = new Set(["minecraft", "terraria", "rust"]);
+/** Game servers with player monitoring. */
+export const HAS_PLAYERS = new Set(["minecraft", "terraria", "rust"]);
+
+interface Props {
+  service: Service;
+  tab: PanelTab;
+  busy?: Job;
+  usage?: { cpuPercent: number; memUsed: number };
+  onTab: (t: PanelTab) => void;
+  onClose: () => void;
+  onAction: (a: Action) => void;
+  onOpen: (url: string) => void;
+  onSwitchVersion: (version: string) => void;
+  onBackup: () => void;
+  onRestore: (file: string) => void;
+  onRestart: () => void;
+  onRemove: () => void;
+}
+
+/** Everything about one server, in tabs: Overview · Players · Mods · Logs · Versions & backups. */
+export function ServicePanel(p: Props) {
+  const { service, tab, busy, onTab, onClose } = p;
+  const hasMods = HAS_MODS.has(service.id);
+  const hasPlayers = HAS_PLAYERS.has(service.id);
+  const isJellyfin = service.id === "jellyfin";
+  const current: PanelTab =
+    (tab === "mods" && !hasMods) || ((tab === "players" || tab === "settings") && !hasPlayers) || ((tab === "customise" || tab === "media") && !isJellyfin) ? "overview" : tab;
+  const art = ART[service.id] ?? DEFAULT_ART;
+
+  // Esc closes, unless a child (e.g. the log search) already handled it.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const working = busy === "update" || busy === "backup" || busy === "restore";
+
+  return (
+    <div className="logs-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <section className="logs" role="dialog" aria-label={service.name}>
+        <header className="panel-head" style={{ background: `linear-gradient(110deg, ${art.from}cc, ${art.to}55 60%, transparent), #171d26` }}>
+          <ArtImage src={art.logo} fallback={art.icon} className="panel-icon" />
+          <div className="logs-title">
+            <h2>{service.name}</h2>
+            <span className={`panel-state state-${service.state}`}><span className="dot" /> {STATE_LABEL[service.state] ?? service.state}</span>
+          </div>
+          <button className="btn ghost close" onClick={onClose} aria-label="Close">✕</button>
+        </header>
+        <nav className="tabs panel-tabs" role="tablist">
+          <TabButton active={current === "overview"} onClick={() => onTab("overview")}>Overview</TabButton>
+          {hasPlayers && <TabButton active={current === "players"} onClick={() => onTab("players")}><Users size={14} /> Players</TabButton>}
+          {isJellyfin && <TabButton active={current === "media"} onClick={() => onTab("media")}><Clapperboard size={14} /> Add films &amp; shows</TabButton>}
+          {isJellyfin && <TabButton active={current === "customise"} onClick={() => onTab("customise")}><Sparkles size={14} /> Customise</TabButton>}
+          {hasPlayers && <TabButton active={current === "settings"} onClick={() => onTab("settings")}><Globe size={14} /> World</TabButton>}
+          {hasMods && <TabButton active={current === "mods"} onClick={() => onTab("mods")}>{service.id === "rust" ? <><Plug size={14} /> Plugins</> : <><Puzzle size={14} /> Mods</>}</TabButton>}
+          <TabButton active={current === "logs"} onClick={() => onTab("logs")}><ScrollText size={14} /> Logs</TabButton>
+          <TabButton active={current === "maintenance"} onClick={() => onTab("maintenance")}>
+            <Archive size={14} /> Backups &amp; updates {working ? <span className="spinner" /> : null}
+          </TabButton>
+        </nav>
+
+        {current === "overview" ? (
+          <OverviewView service={service} busy={busy} usage={p.usage} hasPlayers={hasPlayers} hasMods={hasMods} onAction={p.onAction} onOpen={p.onOpen} onTab={onTab} onRemove={p.onRemove} />
+        ) : current === "logs" ? (
+          <LogsView service={service} />
+        ) : current === "customise" ? (
+          <JellyfinView />
+        ) : current === "media" ? (
+          <MediaAdder />
+        ) : current === "settings" ? (
+          <GameSettingsView service={service} onRestart={p.onRestart} restarting={busy === "restart"} />
+        ) : current === "players" ? (
+          <PlayersView service={service} onOpenUrl={(u) => api.openUrl(u)} />
+        ) : current === "mods" ? (
+          service.id === "rust" ? (
+            <RustPluginsView service={service} onOpenUrl={(u) => api.openUrl(u)} />
+          ) : service.id === "terraria" ? (
+            <TmodView service={service} onRestart={p.onRestart} restarting={busy === "restart"} onOpenUrl={(u) => api.openUrl(u)} />
+          ) : (
+            <ModsView service={service} onRestart={p.onRestart} restarting={busy === "restart"} />
+          )
+        ) : (
+          <BackupsView service={service} busy={busy} onSwitchVersion={p.onSwitchVersion} onBackup={p.onBackup} onRestore={p.onRestore} />
+        )}
+      </section>
+    </div>
+  );
+}
+
+function TabButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button role="tab" aria-selected={active} className={`tab ${active ? "active" : ""}`} onClick={onClick}>
+      {children}
+    </button>
+  );
+}
