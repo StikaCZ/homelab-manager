@@ -1,0 +1,298 @@
+//! The web version: the same app, served to a browser from a Docker container.
+//!
+//! - `GET /` and friends: the built pages (HM_WEB_DIR, default /app/dist).
+//! - `POST /api/cmd/<name>` with a JSON body of arguments: runs the same
+//!   command the desktop app would, and answers with its result as JSON.
+//! - `POST /api/upload/mc_upload_mod`: a mod .jar as the raw body.
+//! - `/api/auth/*`: one password for the whole app, chosen on the first visit.
+//!   It is stored only as an Argon2 hash; sessions are random cookies kept in memory.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use argon2::password_hash::rand_core::{OsRng, RngCore};
+use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use argon2::Argon2;
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde::de::DeserializeOwned;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use tower_http::services::{ServeDir, ServeFile};
+
+const COOKIE: &str = "hm_session";
+const SESSION_DAYS: u64 = 30;
+
+#[derive(Default)]
+struct AppState {
+    /// session token -> when it expires
+    sessions: Mutex<HashMap<String, Instant>>,
+    /// Serialises password checks so guessing is slow.
+    login_lock: tokio::sync::Mutex<()>,
+}
+type Shared = Arc<AppState>;
+
+fn password_file() -> PathBuf {
+    crate::settings::config_dir().join("web-password")
+}
+
+fn has_password() -> bool {
+    std::fs::read_to_string(password_file()).map(|s| !s.trim().is_empty()).unwrap_or(false)
+}
+
+fn new_token() -> String {
+    let mut b = [0u8; 32];
+    OsRng.fill_bytes(&mut b);
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn token_from(headers: &HeaderMap) -> Option<String> {
+    headers.get_all(header::COOKIE).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(';')).find_map(|c| {
+        let (k, v) = c.trim().split_once('=')?;
+        (k == COOKIE).then(|| v.to_string())
+    })
+}
+
+fn logged_in(state: &Shared, headers: &HeaderMap) -> bool {
+    let Some(t) = token_from(headers) else { return false };
+    let mut s = state.sessions.lock().unwrap();
+    let now = Instant::now();
+    s.retain(|_, exp| *exp > now);
+    s.contains_key(&t)
+}
+
+fn err(status: StatusCode, msg: impl Into<String>) -> Response {
+    (status, Json(json!({ "error": msg.into() }))).into_response()
+}
+
+/// Start a session and set its cookie.
+fn session_response(state: &Shared) -> Response {
+    let t = new_token();
+    state.sessions.lock().unwrap().insert(t.clone(), Instant::now() + Duration::from_secs(SESSION_DAYS * 86400));
+    let cookie = format!("{COOKIE}={t}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}", SESSION_DAYS * 86400);
+    ([(header::SET_COOKIE, cookie)], Json(json!({ "ok": true }))).into_response()
+}
+
+async fn auth_status(State(state): State<Shared>, headers: HeaderMap) -> Response {
+    Json(json!({ "hasPassword": has_password(), "loggedIn": logged_in(&state, &headers) })).into_response()
+}
+
+#[derive(Deserialize)]
+struct PasswordBody {
+    password: String,
+}
+
+/// First visit only: choose the password.
+async fn auth_setup(State(state): State<Shared>, Json(body): Json<PasswordBody>) -> Response {
+    let _guard = state.login_lock.lock().await;
+    if has_password() {
+        return err(StatusCode::FORBIDDEN, "A password is already set. Log in instead.");
+    }
+    if body.password.chars().count() < 8 {
+        return err(StatusCode::BAD_REQUEST, "Use at least 8 characters.");
+    }
+    let salt = SaltString::generate(&mut OsRng);
+    let hash = match Argon2::default().hash_password(body.password.as_bytes(), &salt) {
+        Ok(h) => h.to_string(),
+        Err(e) => return err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
+    let path = password_file();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Err(e) = std::fs::write(&path, hash) {
+        return err(StatusCode::INTERNAL_SERVER_ERROR, format!("Couldn't save the password: {e}"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
+    session_response(&state)
+}
+
+async fn auth_login(State(state): State<Shared>, Json(body): Json<PasswordBody>) -> Response {
+    let _guard = state.login_lock.lock().await;
+    let stored = std::fs::read_to_string(password_file()).unwrap_or_default();
+    let ok = PasswordHash::new(stored.trim()).is_ok_and(|h| Argon2::default().verify_password(body.password.as_bytes(), &h).is_ok());
+    if !ok {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        return err(StatusCode::UNAUTHORIZED, "Wrong password.");
+    }
+    session_response(&state)
+}
+
+async fn auth_logout(State(state): State<Shared>, headers: HeaderMap) -> Response {
+    if let Some(t) = token_from(&headers) {
+        state.sessions.lock().unwrap().remove(&t);
+    }
+    ([(header::SET_COOKIE, format!("{COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"))], Json(json!({ "ok": true }))).into_response()
+}
+
+async fn cmd(State(state): State<Shared>, headers: HeaderMap, Path(name): Path<String>, body: Bytes) -> Response {
+    if !logged_in(&state, &headers) {
+        return err(StatusCode::UNAUTHORIZED, "Please log in again.");
+    }
+    let args: Value = if body.is_empty() {
+        json!({})
+    } else {
+        match serde_json::from_slice(&body) {
+            Ok(v) => v,
+            Err(e) => return err(StatusCode::BAD_REQUEST, format!("Bad request: {e}")),
+        }
+    };
+    match dispatch(&name, args).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+async fn upload_mod(State(state): State<Shared>, headers: HeaderMap, body: Bytes) -> Response {
+    if !logged_in(&state, &headers) {
+        return err(StatusCode::UNAUTHORIZED, "Please log in again.");
+    }
+    let Some(file) = headers.get("x-filename").and_then(|v| v.to_str().ok()).map(String::from) else {
+        return err(StatusCode::BAD_REQUEST, "No file name was sent.");
+    };
+    match crate::mods::upload_mod(file, body.to_vec()).await {
+        Ok(()) => Json(Value::Null).into_response(),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+/// One named argument (the browser sends them camelCased, like the desktop app).
+fn arg<T: DeserializeOwned>(a: &Value, key: &str) -> Result<T, String> {
+    serde_json::from_value(a.get(key).cloned().unwrap_or(Value::Null)).map_err(|e| format!("Bad value for {key}: {e}"))
+}
+
+fn res<T: serde::Serialize>(r: Result<T, String>) -> Result<Value, String> {
+    r.and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
+}
+
+fn ok<T: serde::Serialize>(v: T) -> Result<Value, String> {
+    serde_json::to_value(v).map_err(|e| e.to_string())
+}
+
+/// The commands the pages can call. Generated from the #[tauri::command]
+/// functions; the desktop-only ones (app update/restart, drag-and-drop media
+/// upload) are left out.
+async fn dispatch(name: &str, a: Value) -> Result<Value, String> {
+    match name {
+        "app_update" | "app_restart" => Err("In the web version, update with: docker compose pull && docker compose up -d".into()),
+        "alerts_status" => res(crate::alerts::alerts_status().await),
+        "alerts_set" => res(crate::alerts::alerts_set(arg(&a, "enabled")?, arg(&a, "checks")?, arg(&a, "diskPct")?, arg(&a, "memPct")?, arg(&a, "discordWebhook")?, arg(&a, "announce")?).await),
+        "alerts_test" => res(crate::alerts::alerts_test().await),
+        "app_update_info" => ok(crate::appupdate::app_update_info()),
+        "autoupdate_get" => res(crate::autoupdate::autoupdate_get().await),
+        "autoupdate_set" => res(crate::autoupdate::autoupdate_set(arg(&a, "config")?).await),
+        "autoupdate_run_now" => res(crate::autoupdate::autoupdate_run_now().await),
+        "catalog_list" => ok(crate::catalog::catalog_list()),
+        "catalog_add" => res(crate::catalog::catalog_add(arg(&a, "template")?, arg(&a, "values")?, arg(&a, "String>")?, arg(&a, "start")?).await),
+        "catalog_add_custom" => res(crate::catalog::catalog_add_custom(arg(&a, "id")?, arg(&a, "compose")?, arg(&a, "env")?, arg(&a, "start")?).await),
+        "catalog_remove" => res(crate::catalog::catalog_remove(arg(&a, "id")?).await),
+        "disk_report" => res(crate::disk::disk_report().await),
+        "disk_clean" => res(crate::disk::disk_clean(arg(&a, "what")?).await),
+        "check_connection" => res(crate::docker::check_connection().await),
+        "list_services" => res(crate::docker::list_services().await),
+        "service_action" => res(crate::docker::service_action(arg(&a, "id")?, arg(&a, "action")?).await),
+        "get_logs" => res(crate::docker::get_logs(arg(&a, "id")?, arg(&a, "lines")?).await),
+        "game_settings" => res(crate::game::game_settings(arg(&a, "id")?).await),
+        "game_settings_save" => res(crate::game::game_settings_save(arg(&a, "id")?, arg(&a, "values")?, arg(&a, "String>")?).await),
+        "game_world_load" => res(crate::game::game_world_load(arg(&a, "id")?, arg(&a, "world")?).await),
+        "game_world_new" => res(crate::game::game_world_new(arg(&a, "id")?, arg(&a, "world")?).await),
+        "health_check" => res(crate::health::health_check().await),
+        "players_history" => res(crate::history::players_history(arg(&a, "game")?).await),
+        "players_tracking_enable" => res(crate::history::players_tracking_enable().await),
+        "join_notify_get" => res(crate::history::join_notify_get().await),
+        "join_notify_set" => res(crate::history::join_notify_set(arg(&a, "config")?).await),
+        "ipban_list" => res(crate::ipban::ipban_list().await),
+        "ipban_add" => res(crate::ipban::ipban_add(arg(&a, "ip")?, arg(&a, "note")?).await),
+        "ipban_remove" => res(crate::ipban::ipban_remove(arg(&a, "ip")?).await),
+        "jf_status" => res(crate::jellyfin::jf_status().await),
+        "jf_dashboard" => res(crate::jellyfin::jf_dashboard().await),
+        "jf_set_key" => res(crate::jellyfin::jf_set_key(arg(&a, "key")?)),
+        "jf_apply" => res(crate::jellyfin::jf_apply(arg(&a, "action")?, arg(&a, "css")?, arg(&a, "plugins")?, arg(&a, "libraries")?, arg(&a, "language")?).await),
+        "update_service" => res(crate::maintenance::update_service(arg(&a, "id")?).await),
+        "backup_service" => res(crate::maintenance::backup_service(arg(&a, "id")?).await),
+        "restore_backup" => res(crate::maintenance::restore_backup(arg(&a, "id")?, arg(&a, "file")?).await),
+        "list_backups" => res(crate::maintenance::list_backups(arg(&a, "id")?).await),
+        "mc_info" => ok(crate::mods::mc_info()),
+        "mc_list_mods" => res(crate::mods::mc_list_mods().await),
+        "mc_set_enabled" => res(crate::mods::mc_set_enabled(arg(&a, "file")?, arg(&a, "enabled")?).await),
+        "mc_remove_mod" => res(crate::mods::mc_remove_mod(arg(&a, "file")?).await),
+        "mc_install_url" => res(crate::mods::mc_install_url(arg(&a, "url")?, arg(&a, "file")?, arg(&a, "sha512")?).await),
+        "nightly_status" => res(crate::nightly::nightly_status().await),
+        "nightly_set" => res(crate::nightly::nightly_set(arg(&a, "enabled")?, arg(&a, "hour")?).await),
+        "nightly_run_now" => res(crate::nightly::nightly_run_now().await),
+        "offsite_status" => ok(crate::offsite::offsite_status()),
+        "offsite_set" => res(crate::offsite::offsite_set(arg(&a, "enabled")?, arg(&a, "dest")?)),
+        "offsite_copy" => res(crate::offsite::offsite_copy().await),
+        "players_snapshot" => res(crate::players::players_snapshot(arg(&a, "game")?).await),
+        "players_action" => res(crate::players::players_action(arg(&a, "game")?, arg(&a, "action")?, arg(&a, "id")?, arg(&a, "name")?, arg(&a, "reason")?).await),
+        "public_status" => res(crate::public::public_status(arg(&a, "id")?).await),
+        "public_set" => res(crate::public::public_set(arg(&a, "id")?, arg(&a, "on")?).await),
+        "rust_list_plugins" => res(crate::rustmods::rust_list_plugins().await),
+        "rust_set_enabled" => res(crate::rustmods::rust_set_enabled(arg(&a, "name")?, arg(&a, "enabled")?).await),
+        "rust_remove_plugin" => res(crate::rustmods::rust_remove_plugin(arg(&a, "name")?).await),
+        "rust_install_plugin" => res(crate::rustmods::rust_install_plugin(arg(&a, "downloadUrl")?).await),
+        "rust_search_plugins" => res(crate::rustmods::rust_search_plugins(arg(&a, "query")?, arg(&a, "page")?).await),
+        "schedules_list" => res(crate::schedules::schedules_list().await),
+        "schedules_save" => res(crate::schedules::schedules_save(arg(&a, "list")?).await),
+        "security_check" => res(crate::security::security_check().await),
+        "security_fix" => res(crate::security::security_fix(arg(&a, "action")?, arg(&a, "target")?).await),
+        "settings_get" => ok(crate::settings::settings_get()),
+        "brand_set" => res(crate::settings::brand_set(arg(&a, "name")?, arg(&a, "icon")?, arg(&a, "color")?, arg(&a, "theme")?)),
+        "welcome_reset" => res(crate::settings::welcome_reset()),
+        "settings_set" => res(crate::settings::settings_set(arg(&a, "sshHost")?, arg(&a, "lanIp")?, arg(&a, "tailscaleIp")?)),
+        "settings_probe" => res(crate::settings::settings_probe().await),
+        "setup_key" => res(crate::setup::setup_key()),
+        "setup_check" => res(crate::setup::setup_check(arg(&a, "host")?, arg(&a, "useAppKey")?).await),
+        "setup_save" => res(crate::setup::setup_save(arg(&a, "host")?, arg(&a, "useAppKey")?, arg(&a, "lanIp")?, arg(&a, "tailscaleIp")?, arg(&a, "serverHome")?)),
+        "setup_mark_done" => res(crate::setup::setup_mark_done()),
+        "get_stats" => res(crate::stats::get_stats().await),
+        "status_get" => res(crate::statuspage::status_get().await),
+        "status_save" => res(crate::statuspage::status_save(arg(&a, "enabled")?, arg(&a, "config")?).await),
+        "tm_list_mods" => res(crate::tmod::tm_list_mods().await),
+        "tm_set_enabled" => res(crate::tmod::tm_set_enabled(arg(&a, "name")?, arg(&a, "enabled")?).await),
+        "tm_install" => res(crate::tmod::tm_install(arg(&a, "link")?).await),
+        "tm_workshop_info" => res(crate::tmod::tm_workshop_info(arg(&a, "ids")?).await),
+        "tm_search" => res(crate::tmod::tm_search(arg(&a, "query")?).await),
+        "tm_remove" => res(crate::tmod::tm_remove(arg(&a, "workshopId")?).await),
+        "tm_update_all" => res(crate::tmod::tm_update_all().await),
+        "versions_info" => res(crate::versions::versions_info(arg(&a, "id")?).await),
+        "versions_switch" => res(crate::versions::versions_switch(arg(&a, "id")?, arg(&a, "version")?).await),
+        "summary_get" => res(crate::weekly::summary_get().await),
+        "summary_set" => res(crate::weekly::summary_set(arg(&a, "config")?).await),
+        "summary_send_now" => res(crate::weekly::summary_send_now(arg(&a, "config")?).await),
+        _ => Err(format!("Unknown command: {name}")),
+    }
+}
+
+/// Start the web server. HM_PORT (default 8080), HM_WEB_DIR (default /app/dist).
+pub async fn serve() {
+    let port: u16 = std::env::var("HM_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8080);
+    let dir = PathBuf::from(std::env::var("HM_WEB_DIR").unwrap_or_else(|_| "/app/dist".into()));
+    let pages = ServeDir::new(&dir).fallback(ServeFile::new(dir.join("index.html")));
+    let state: Shared = Arc::new(AppState::default());
+    let app = Router::new()
+        .route("/api/auth", get(auth_status))
+        .route("/api/auth/setup", post(auth_setup))
+        .route("/api/auth/login", post(auth_login))
+        .route("/api/auth/logout", post(auth_logout))
+        .route("/api/cmd/{name}", post(cmd).layer(DefaultBodyLimit::max(4 * 1024 * 1024)))
+        .route("/api/upload/mc_upload_mod", post(upload_mod).layer(DefaultBodyLimit::max(200 * 1024 * 1024)))
+        .fallback_service(pages)
+        .with_state(state);
+    let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await.expect("Couldn't open the web port");
+    println!("Homelab Manager (web) is running on port {port}.");
+    if !has_password() {
+        println!("Open it in a browser to choose your password.");
+    }
+    axum::serve(listener, app).await.expect("Web server stopped");
+}

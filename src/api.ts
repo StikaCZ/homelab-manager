@@ -2,8 +2,22 @@ import type { Action, AlertChecks, AlertsStatus, AppKey, BlockedIp, StatusConfig
 
 /** True inside the Tauri window; false in a plain browser (design preview). */
 export const inTauri = "__TAURI_INTERNALS__" in window;
+/** True in the web version (Docker image): built with VITE_WEB=1, talks to /api. */
+export const inWeb = import.meta.env.VITE_WEB === "1";
+
+/** The web version tells the login screen when the session ran out. */
+export const LOGGED_OUT = "hm-logged-out";
+
+async function webCall<T>(url: string, body: BodyInit, headers: Record<string, string>): Promise<T> {
+  const r = await fetch(url, { method: "POST", headers, body, credentials: "same-origin" });
+  if (r.status === 401) window.dispatchEvent(new Event(LOGGED_OUT));
+  const data = await r.json().catch(() => null);
+  if (!r.ok) throw (data && typeof data.error === "string" ? data.error : `The server answered ${r.status}.`);
+  return data as T;
+}
 
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  if (inWeb) return webCall<T>(`/api/cmd/${cmd}`, JSON.stringify(args ?? {}), { "Content-Type": "application/json" });
   const core = await import("@tauri-apps/api/core");
   return core.invoke<T>(cmd, args);
 }
@@ -699,6 +713,7 @@ const mock: Api = {
       t("jellyseerr", "Jellyseerr", "app", "Request films and series for Jellyfin.", 0.3, [[5055, "tcp"]], [], "Open http://192.168.1.50:5055."),
       t("nextcloud", "Nextcloud", "app", "Your own Google Drive / Dropbox: files, photos, calendar and contacts.", 0.6, [[8088, "tcp"]], [], "Open http://192.168.1.50:8088."),
       t("mealie", "Mealie", "app", "Recipe manager and meal planner.", 0.5, [[9925, "tcp"]], [], "Open http://192.168.1.50:9925."),
+      t("homepage", "Homepage", "app", "A start page for your homelab: every service as a tile.", 0.2, [[3030, "tcp"]], [], "Open http://192.168.1.50:3030."),
       t("uptime-kuma", "Uptime Kuma", "app", "Watches websites and services and tells you when one goes down.", 0.3, [[3001, "tcp"]], [], "Open http://192.168.1.50:3001."),
       t("homeassistant", "Home Assistant", "app", "Smart-home hub: lights, sensors, automations.", 0.8, [[8123, "tcp"]], [], "Open http://192.168.1.50:8123."),
       t("navidrome", "Navidrome", "app", "Your own music streaming from a folder of music files.", 0.3, [[4533, "tcp"]], [
@@ -999,7 +1014,23 @@ const mock: Api = {
   },
 };
 
-export const api: Api = inTauri ? real : mock;
+/** The web version: the same calls over /api; nothing that needs the desktop window. */
+const web: Api = {
+  ...real,
+  async mediaPick() { return []; },
+  async onFileDrop() { return () => {}; },
+  async onMediaProgress() { return () => {}; },
+  async setWindowTitle(title) { document.title = title; },
+  async appRestart() {},
+  mcUploadMod: async (file) => {
+    await webCall("/api/upload/mc_upload_mod", file, { "Content-Type": "application/java-archive", "x-filename": file.name });
+  },
+  async openUrl(url) {
+    window.open(url, "_blank", "noopener");
+  },
+};
+
+export const api: Api = inWeb ? web : inTauri ? real : mock;
 
 export function errorText(e: unknown): string {
   if (typeof e === "string") return e;

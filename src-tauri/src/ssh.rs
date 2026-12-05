@@ -12,21 +12,21 @@ pub fn host() -> String {
 
 /// Run `remote` on the server and return its stdout.
 pub async fn run(remote: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || run_blocking(&remote, None))
+    tokio::task::spawn_blocking(move || run_blocking(&remote, None))
         .await
         .map_err(|e| format!("Internal error: {e}"))?
 }
 
 /// Run a multi-line bash script on the server (sent over stdin, so no quoting games).
 pub async fn run_script(script: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || run_blocking("bash -s", Some(script.as_bytes())))
+    tokio::task::spawn_blocking(move || run_blocking("bash -s", Some(script.as_bytes())))
         .await
         .map_err(|e| format!("Internal error: {e}"))?
 }
 
 /// Run `remote` with `data` piped to its stdin (used to upload files).
 pub async fn run_with_input(remote: String, data: Vec<u8>) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || run_blocking(&remote, Some(&data)))
+    tokio::task::spawn_blocking(move || run_blocking(&remote, Some(&data)))
         .await
         .map_err(|e| format!("Internal error: {e}"))?
 }

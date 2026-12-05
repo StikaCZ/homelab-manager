@@ -133,7 +133,7 @@ pub struct StatusConfig {
     color: String,
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn status_get() -> Result<Value, String> {
     let out = ssh::run(format!(
         "crontab -l 2>/dev/null | grep -qF '{MARK}' && echo ENABLED; echo @@CFG@@; cat {DIR}/config.json 2>/dev/null; true"
@@ -149,7 +149,7 @@ fn clean(v: &str, max: usize) -> String {
     v.chars().filter(|c| !c.is_control()).take(max).collect::<String>().trim().to_string()
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn status_save(enabled: bool, config: StatusConfig) -> Result<String, String> {
     let mut cfg = config;
     cfg.title = clean(&cfg.title, 60);

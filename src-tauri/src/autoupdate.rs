@@ -115,7 +115,7 @@ fn script() -> String {
     SCRIPT.replace("__BACKUP__", &crate::nightly::backup_function())
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn autoupdate_get() -> Result<AutoUpdateStatus, String> {
     let out = ssh::run(format!(
         "grep -m1 '^SERVERS=' {CONF} 2>/dev/null; echo @@CRON@@; crontab -l 2>/dev/null | grep -F '{MARK}' | head -1; echo @@RUN@@; pgrep -f {SCRIPT_PATH} >/dev/null && echo RUNNING; echo @@LOG@@; tail -n 60 {LOG} 2>/dev/null; true"
@@ -152,7 +152,7 @@ fn parse(out: &str) -> AutoUpdateStatus {
     }
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn autoupdate_set(config: AutoUpdateConfig) -> Result<(), String> {
     if config.hour > 23 {
         return Err("The hour must be between 0 and 23.".into());
@@ -177,7 +177,7 @@ pub async fn autoupdate_set(config: AutoUpdateConfig) -> Result<(), String> {
 }
 
 /// Run it now in the background (results show up in the list as it goes).
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn autoupdate_run_now() -> Result<(), String> {
     ssh::run(format!("[ -x {SCRIPT_PATH} ] || {{ echo 'Save the settings first.' >&2; exit 1; }}; nohup {SCRIPT_PATH} >/dev/null 2>&1 </dev/null & echo started")).await.map(|_| ())
 }

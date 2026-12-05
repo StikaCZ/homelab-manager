@@ -51,7 +51,7 @@ pub struct TmodMod {
     size: u64,
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn tm_list_mods() -> Result<Vec<TmodMod>, String> {
     let script = format!(
         "{PRELUDE}
@@ -66,7 +66,7 @@ printf 'ENABLED\\t%s\\n' \"$(tr -d '\\n' < \"$E\" 2>/dev/null || echo '[]')\"
     Ok(parse_list(&ssh::run_script(script).await?))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn tm_set_enabled(name: String, enabled: bool) -> Result<(), String> {
     check_name(&name)?;
     let on = if enabled { "on" } else { "off" };
@@ -75,7 +75,7 @@ pub async fn tm_set_enabled(name: String, enabled: bool) -> Result<(), String> {
 
 /// Download a Workshop mod (link or id) plus the mods its Workshop page lists as
 /// required, add them to install.txt and switch them all on. Returns the names.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn tm_install(link: String) -> Result<String, String> {
     let id = workshop_id(&link).ok_or("That doesn't look like a Steam Workshop link or ID.")?;
     // Required items from the mod's Workshop page (e.g. Infernum needs Calamity).
@@ -222,13 +222,13 @@ fn strip_bbcode(s: &str) -> String {
 }
 
 /// Icons and titles for installed mods (by Workshop id).
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn tm_workshop_info(ids: Vec<String>) -> Result<Vec<WorkshopItem>, String> {
     workshop_details(&ids).await
 }
 
 /// Search the tModLoader Steam Workshop. Empty query = trending this week.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn tm_search(query: String) -> Result<Vec<WorkshopItem>, String> {
     let q: String = query
         .trim()
@@ -260,7 +260,7 @@ pub async fn tm_search(query: String) -> Result<Vec<WorkshopItem>, String> {
 }
 
 /// Switch a mod off, forget it in install.txt and delete its download.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn tm_remove(workshop_id: String) -> Result<(), String> {
     let id = workshop_id_strict(&workshop_id)?;
     ssh::run_script(format!(
@@ -276,7 +276,7 @@ rm -rf \"$W/{id}\"
 }
 
 /// Re-download every installed Workshop mod (steamcmd only fetches what changed).
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn tm_update_all() -> Result<(), String> {
     ssh::run_script(format!(
         "{PRELUDE}

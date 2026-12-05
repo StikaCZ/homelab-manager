@@ -948,3 +948,7 @@ code { background: var(--bg); border: 1px solid var(--border); color: var(--text
 .sec-fix .copy-cmd code { white-space: pre-wrap; word-break: break-all; font-size: 11.5px; }
 .sec-public { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .sec-public li { display: flex; align-items: center; gap: 10px; }
+
+/* Web version login */
+.web-login { max-width: 420px; }
+.web-login input { width: 100%; }

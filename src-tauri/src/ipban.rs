@@ -63,7 +63,7 @@ fn refuse_reason(ip: &str) -> Option<&'static str> {
     None
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn ipban_list() -> Result<Vec<BlockedIp>, String> {
     let out = ssh::run(format!("cat {LIST} 2>/dev/null; true")).await?;
     Ok(parse(&out))
@@ -94,7 +94,7 @@ async fn sync() -> Result<(), String> {
     .map(|_| ())
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn ipban_add(ip: String, note: String) -> Result<String, String> {
     let ip = ip.trim().to_string();
     if !valid_ipv4(&ip) {
@@ -112,7 +112,7 @@ pub async fn ipban_add(ip: String, note: String) -> Result<String, String> {
     Ok(format!("Blocked {ip}: it can't reach any of your servers now."))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn ipban_remove(ip: String) -> Result<String, String> {
     let ip = ip.trim().to_string();
     if !valid_ipv4(&ip) {

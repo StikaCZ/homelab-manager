@@ -11,9 +11,30 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[features]
+default = ["desktop"]
+# The desktop app (Tauri window).
+desktop = ["dep:tauri", "dep:tauri-plugin-opener", "dep:tauri-plugin-dialog"]
+# The web version (Docker image): cargo build --release --no-default-features --features web --bin homelab-web
+web = ["dep:axum", "dep:tower-http", "dep:argon2"]
+
+[[bin]]
+name = "homelab-manager"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[[bin]]
+name = "homelab-web"
+path = "src/bin/web.rs"
+required-features = ["web"]
+
 [dependencies]
-tauri = { version = "2", features = [] }
-tauri-plugin-opener = "2"
-tauri-plugin-dialog = "2"
+tauri = { version = "2", features = [], optional = true }
+tauri-plugin-opener = { version = "2", optional = true }
+tauri-plugin-dialog = { version = "2", optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
+axum = { version = "0.8", optional = true }
+tower-http = { version = "0.6", features = ["fs"], optional = true }
+argon2 = { version = "0.5", features = ["std"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

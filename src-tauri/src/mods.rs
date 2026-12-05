@@ -33,12 +33,12 @@ pub struct McInfo {
     game_version: &'static str,
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn mc_info() -> McInfo {
     McInfo { loader: MC_LOADER, game_version: MC_VERSION }
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn mc_list_mods() -> Result<Vec<McMod>, String> {
     let out = ssh::run(format!(
         "cd {MC_DATA} && mkdir -p mods mods-disabled && for d in mods mods-disabled; do \
@@ -50,7 +50,7 @@ pub async fn mc_list_mods() -> Result<Vec<McMod>, String> {
     Ok(parse_list(&out))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn mc_set_enabled(file: String, enabled: bool) -> Result<(), String> {
     check_name(&file)?;
     let (from, to) = if enabled { ("mods-disabled", "mods") } else { ("mods", "mods-disabled") };
@@ -62,7 +62,7 @@ pub async fn mc_set_enabled(file: String, enabled: bool) -> Result<(), String> {
     .map_err(|e| if e.contains("without saying why") { format!("{file} wasn't found.") } else { e })
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn mc_remove_mod(file: String) -> Result<(), String> {
     check_name(&file)?;
     ssh::run(format!("cd {MC_DATA} && rm -f 'mods/{file}' 'mods-disabled/{file}'"))
@@ -71,7 +71,7 @@ pub async fn mc_remove_mod(file: String) -> Result<(), String> {
 }
 
 /// Download a mod file from Modrinth straight onto the server.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn mc_install_url(url: String, file: String, sha512: String) -> Result<(), String> {
     check_name(&file)?;
     if !url.starts_with("https://cdn.modrinth.com/data/")
@@ -98,6 +98,7 @@ mv -f "$T" '{file}'
 
 /// Upload a .jar from this PC. The file arrives as the raw request body; its
 /// name comes in the `x-filename` header.
+#[cfg(feature = "desktop")]
 #[tauri::command]
 pub async fn mc_upload_mod(request: tauri::ipc::Request<'_>) -> Result<(), String> {
     let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
@@ -109,11 +110,15 @@ pub async fn mc_upload_mod(request: tauri::ipc::Request<'_>) -> Result<(), Strin
         .and_then(|v| v.to_str().ok())
         .ok_or("No file name was sent.")?
         .to_string();
+    upload_mod(file, data.clone()).await
+}
+
+/// Shared by the desktop app and the web version.
+pub async fn upload_mod(file: String, data: Vec<u8>) -> Result<(), String> {
     check_name(&file)?;
     if !data.starts_with(b"PK") {
         return Err(format!("{file} isn't a valid .jar file."));
     }
-    let data = data.clone();
     ssh::run_with_input(
         format!(
             "cd {MC_DATA}/mods && cat > .upload.tmp && rm -f '../mods-disabled/{file}' && mv -f .upload.tmp '{file}'"

@@ -1,3 +1,5 @@
+// Shared by both versions: the desktop app (feature "desktop") and the web
+// version in Docker (feature "web", see web.rs and bin/web.rs).
 mod alerts;
 mod appupdate;
 mod autoupdate;
@@ -27,7 +29,10 @@ mod statuspage;
 mod tmod;
 mod versions;
 mod weekly;
+#[cfg(feature = "web")]
+pub mod web;
 
+#[cfg(feature = "desktop")]
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()

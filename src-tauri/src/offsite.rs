@@ -67,7 +67,7 @@ fn tally(dir: &Path) -> (u64, u64) {
     (bytes, files)
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn offsite_status() -> OffsiteStatus {
     let s = load_settings();
     let dest = dest_of(&s);
@@ -76,7 +76,7 @@ pub fn offsite_status() -> OffsiteStatus {
     OffsiteStatus { enabled: s.offsite_enabled, dest: dest.to_string_lossy().into_owned(), last_copy, stored_bytes, stored_files }
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn offsite_set(enabled: bool, dest: String) -> Result<(), String> {
     let dest = dest.trim();
     let p = Path::new(dest);
@@ -90,10 +90,10 @@ pub fn offsite_set(enabled: bool, dest: String) -> Result<(), String> {
 }
 
 /// Copy new backups from the server now.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn offsite_copy() -> Result<LastCopy, String> {
     let dest = dest_of(&load_settings());
-    tauri::async_runtime::spawn_blocking(move || copy_blocking(&dest)).await.map_err(|e| e.to_string())?
+    tokio::task::spawn_blocking(move || copy_blocking(&dest)).await.map_err(|e| e.to_string())?
 }
 
 fn now() -> u64 {

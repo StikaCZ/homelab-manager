@@ -35,7 +35,7 @@ fn fetch(url: &str) -> String {
     format!("if command -v curl >/dev/null; then curl -fsSL --max-time 25 '{url}'; else wget -q -T 25 -O - '{url}'; fi")
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn versions_info(id: String) -> Result<VersionInfo, String> {
     stack_containers(&id).await?;
     match id.as_str() {
@@ -52,7 +52,7 @@ pub async fn versions_info(id: String) -> Result<VersionInfo, String> {
 }
 
 /// Switch to `version` (use the `latest` value from versions_info to update).
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn versions_switch(id: String, version: String) -> Result<String, String> {
     stack_containers(&id).await?;
     if id == "rust" {

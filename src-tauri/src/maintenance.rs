@@ -130,14 +130,14 @@ case $RC in
 esac
 "#;
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn update_service(id: String) -> Result<UpdateResult, String> {
     stack_containers(&id).await?;
     let out = ssh::run_script(UPDATE_SCRIPT.replace("__ID__", &id)).await?;
     Ok(UpdateResult { updated: out.trim().ends_with("updated") })
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn backup_service(id: String) -> Result<String, String> {
     let names = stack_containers(&id).await?;
     let script = [COMMON, BACKUP_SCRIPT]
@@ -149,7 +149,7 @@ pub async fn backup_service(id: String) -> Result<String, String> {
     Ok(out.trim().lines().last().unwrap_or("").to_string())
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn restore_backup(id: String, file: String) -> Result<(), String> {
     if !is_valid_backup_name(&id, &file) {
         return Err(format!("'{file}' isn't a backup of {id}."));
@@ -172,7 +172,7 @@ fn is_valid_backup_name(id: &str, file: &str) -> bool {
         && stamp.chars().enumerate().all(|(i, c)| if i == 8 { c == '-' } else { c.is_ascii_digit() })
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn list_backups(id: String) -> Result<Vec<Backup>, String> {
     if !is_valid_id(&id) {
         return Err(format!("'{id}' isn't a valid service name."));

@@ -29,6 +29,7 @@ export const ART: Record<string, Art> = {
   palworld: { icon: "🦊", from: "#14324a", to: "#3fa7d6", banner: `${STEAM}/1623730/header.jpg`, logo: `${STEAM}/1623730/capsule_sm_120.jpg` },
   factorio: { icon: "⚙️", from: "#3a2a1a", to: "#c97b2a", banner: `${STEAM}/427520/header.jpg`, logo: `${STEAM}/427520/capsule_sm_120.jpg` },
   paper: { icon: "📄", from: "#2b3a4a", to: "#6d8fb3", logo: `${ICONS}/minecraft.png` },
+  homepage: { icon: "🧭", from: "#1a2440", to: "#4f7cff", logo: `${ICONS}/homepage.png` },
   "uptime-kuma": { icon: "📈", from: "#123a2a", to: "#5cdd8b", logo: `${ICONS}/uptime-kuma.png` },
   homeassistant: { icon: "🏠", from: "#0d3a5c", to: "#41bdf5", logo: `${ICONS}/home-assistant.png` },
   navidrome: { icon: "🎵", from: "#1a2a4a", to: "#3b6fd1", logo: `${ICONS}/navidrome.png` },

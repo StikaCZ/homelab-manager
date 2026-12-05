@@ -891,6 +891,33 @@ services:
 "###,
         },
         Template {
+            id: "homepage",
+            name: "Homepage",
+            category: "app",
+            description: "A start page for your homelab: every service as a tile with live stats, plus search, weather and bookmarks.",
+            memory_gb: 0.2,
+            ports: vec![p(3030, "tcp")],
+            inputs: vec![],
+            connect: "Open http://192.168.1.50:3030. Your tiles live in /opt/homelab/homepage/config: edit services.yaml to add your servers (name, href, icon), and widgets.yaml for the top bar. Changes show up when you reload the page. See gethomepage.dev for every widget.",
+            compose: r###"name: homepage
+services:
+  homepage:
+    image: ghcr.io/gethomepage/homepage:latest
+    container_name: homepage
+    environment:
+      HOMEPAGE_ALLOWED_HOSTS: "192.168.1.50:3030,100.100.10.20:3030,localhost:3030"
+    ports:
+      - "3030:3000"
+    volumes:
+      - ./config:/app/config
+    restart: unless-stopped
+    labels:
+      homelab.name: "Homepage"
+      homelab.url: "http://192.168.1.50:3030"
+      homelab.backup: "/app/config"
+"###,
+        },
+        Template {
             id: "homeassistant",
             name: "Home Assistant",
             category: "app",
@@ -1004,7 +1031,7 @@ services:
     ]
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn catalog_list() -> Vec<Template> {
     let cfg = crate::settings::load();
     templates()
@@ -1150,7 +1177,7 @@ fn check_value(i: &Input, raw: &str) -> Result<String, String> {
     }
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn catalog_add(template: String, values: HashMap<String, String>, start: bool) -> Result<String, String> {
     let t = templates().into_iter().find(|t| t.id == template).ok_or("Unknown server type.")?;
     if !is_valid_id(t.id) {
@@ -1253,7 +1280,7 @@ fn base64(data: &[u8]) -> String {
 /// "Your own compose file": put a pasted compose.yaml (and optional .env) in
 /// /opt/homelab/<id>/, check it with `docker compose config`, check its ports,
 /// then start it. If any check fails, the new folder is removed again.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn catalog_add_custom(id: String, compose: String, env: String, start: bool) -> Result<String, String> {
     let id = id.trim().to_lowercase();
     if !is_valid_id(&id) || id.len() > 32 {
@@ -1316,7 +1343,7 @@ fn shell_quote(s: &str) -> String {
 }
 
 /// Stop a server and move its folder to /opt/homelab/.trash/<id>-<date>.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn catalog_remove(id: String) -> Result<String, String> {
     if !is_valid_id(&id) {
         return Err("Bad server name.".into());

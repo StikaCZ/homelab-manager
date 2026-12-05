@@ -1,0 +1,17 @@
+# Homelab Manager, web version.
+# 1. Save this file in its own folder, for example ~/homelab-manager/compose.yaml
+# 2. docker compose up -d
+# 3. Open http://<your server's address>:8080 and choose a password.
+# Update later with: docker compose pull && docker compose up -d
+services:
+  homelab-manager:
+    image: ghcr.io/stikacz/homelab-manager:latest
+    container_name: homelab-manager
+    ports:
+      - "8080:8080"
+    volumes:
+      - data:/data
+    restart: unless-stopped
+
+volumes:
+  data:

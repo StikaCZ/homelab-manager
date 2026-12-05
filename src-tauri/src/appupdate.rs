@@ -67,7 +67,7 @@ pub struct AppUpdateInfo {
     project: String,
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn app_update_info() -> AppUpdateInfo {
     let dir = project_dir();
     let bin = launcher_bin();
@@ -87,12 +87,12 @@ pub fn app_update_info() -> AppUpdateInfo {
 }
 
 /// Build and install. Takes a few minutes; returns the log tail on failure.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn app_update() -> Result<String, String> {
     if RUNNING.swap(true, Ordering::SeqCst) {
         return Err("An update is already running.".into());
     }
-    let result = tauri::async_runtime::spawn_blocking(|| {
+    let result = tokio::task::spawn_blocking(|| {
         let dir = project_dir();
         let script = dir.join("install.sh");
         if !script.is_file() {
@@ -130,6 +130,7 @@ pub async fn app_update() -> Result<String, String> {
 }
 
 /// Open the newly installed version in place of this one.
+#[cfg(feature = "desktop")]
 #[tauri::command]
 pub fn app_restart(app: tauri::AppHandle) {
     let bin = launcher_bin();

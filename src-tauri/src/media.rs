@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+#[cfg(feature = "desktop")]
 use tauri::Emitter;
 
 use crate::ssh;
@@ -151,7 +152,7 @@ fn collect(p: &Path, out: &mut Vec<PathBuf>, depth: u8) {
 }
 
 /// Files or folders picked on this PC -> videos with a guessed name.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn media_guess(paths: Vec<String>) -> Vec<MediaItem> {
     let mut files = vec![];
     for p in &paths {
@@ -312,6 +313,7 @@ fn rsync(src: &str, dest: &str, mut tick: impl FnMut(u8)) -> Result<(), String> 
 }
 
 /// Copy everything, then add the libraries (if needed) and scan.
+#[cfg(feature = "desktop")]
 #[tauri::command]
 pub async fn media_upload(app: tauri::AppHandle, items: Vec<MediaItem>) -> Result<String, String> {
     if items.is_empty() {
@@ -333,7 +335,7 @@ pub async fn media_upload(app: tauri::AppHandle, items: Vec<MediaItem>) -> Resul
 
     // 2. Copy, one file at a time.
     let app2 = app.clone();
-    let results = tauri::async_runtime::spawn_blocking(move || {
+    let results = tokio::task::spawn_blocking(move || {
         let mut ok = 0usize;
         let mut failed: Vec<String> = vec![];
         for (index, (item, dest)) in items.iter().zip(full.iter()).enumerate() {
@@ -395,7 +397,7 @@ pub async fn media_upload(app: tauri::AppHandle, items: Vec<MediaItem>) -> Resul
 }
 
 /// Stop the current copy (what's already copied stays).
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn media_cancel() {
     CANCEL.store(true, Ordering::SeqCst);
     let pid = CHILD.load(Ordering::SeqCst);

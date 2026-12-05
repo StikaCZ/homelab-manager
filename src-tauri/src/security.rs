@@ -112,7 +112,7 @@ pub struct SecurityReport {
     jellyfin_no_password: Option<Vec<String>>,
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn security_check() -> Result<SecurityReport, String> {
     let out = ssh::run_with_input("python3 -".into(), FACTS.as_bytes().to_vec()).await?;
     let checks: Value = serde_json::from_str(out.trim().lines().last().unwrap_or("[]")).map_err(|_| format!("Unexpected answer: {}", out.trim()))?;
@@ -130,7 +130,7 @@ pub async fn security_check() -> Result<SecurityReport, String> {
 const MC: [&str; 3] = ["minecraft", "paper", "modpack"];
 
 /// Fixes the app can do itself. `target` is the server id.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn security_fix(action: String, target: String) -> Result<String, String> {
     match action.as_str() {
         "mc_online_mode" => {

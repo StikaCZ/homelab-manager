@@ -79,7 +79,7 @@ tail -n 400 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
     )
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn nightly_status() -> Result<NightlyStatus, String> {
     let out = ssh::run_script(format!(
         r#"
@@ -98,7 +98,7 @@ true
 
 /// Turn nightly backups on (at `hour`, 0–23) or off. Turning on also
 /// (re)installs the script, so it always matches this version of the app.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn nightly_set(enabled: bool, hour: u8) -> Result<(), String> {
     if hour > 23 {
         return Err("The hour must be between 0 and 23.".into());
@@ -122,7 +122,7 @@ command -v crontab >/dev/null || {{ echo "cron isn't installed on the server. In
 }
 
 /// Start a backup run now, in the background on the server.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn nightly_run_now() -> Result<(), String> {
     ssh::run(format!(
         "[ -x {SCRIPT_PATH} ] || {{ echo 'Turn nightly backups on first.' >&2; exit 1; }}; setsid nohup {SCRIPT_PATH} >/dev/null 2>&1 < /dev/null & echo started"

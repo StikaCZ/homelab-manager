@@ -79,8 +79,13 @@ pub fn app_key_path() -> PathBuf {
     home().join(".ssh").join(APP_KEY_NAME)
 }
 
+/// ~/.config/homelab-manager (in the Docker image: /data/.config/homelab-manager).
+pub fn config_dir() -> PathBuf {
+    home().join(".config/homelab-manager")
+}
+
 fn path() -> PathBuf {
-    home().join(".config/homelab-manager/settings.json")
+    config_dir().join("settings.json")
 }
 
 pub fn load() -> Settings {
@@ -102,7 +107,7 @@ fn valid_host(v: &str) -> bool {
     !v.is_empty() && v.len() <= 64 && !v.starts_with('-') && v.chars().all(|c| c.is_ascii_alphanumeric() || "._-@".contains(c))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn settings_get() -> Settings {
     let mut s = load();
     s.jellyfin_key = None; // the UI never needs the key itself
@@ -110,7 +115,7 @@ pub fn settings_get() -> Settings {
 }
 
 /// Name, icon and colour from the welcome tour or Settings. Also marks the tour as seen.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn brand_set(name: String, icon: String, color: String, theme: String) -> Result<(), String> {
     let name: String = name.chars().filter(|c| !c.is_control()).collect::<String>().trim().to_string();
     if name.chars().count() > 32 {
@@ -130,7 +135,7 @@ pub fn brand_set(name: String, icon: String, color: String, theme: String) -> Re
 }
 
 /// Show the welcome tour again on the next start (from Settings).
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn welcome_reset() -> Result<(), String> {
     let mut s = load();
     s.welcomed = false;
@@ -138,7 +143,7 @@ pub fn welcome_reset() -> Result<(), String> {
 }
 
 /// Save the connection/address settings (backup-copy settings are kept).
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn settings_set(ssh_host: String, lan_ip: String, tailscale_ip: String) -> Result<(), String> {
     let (h, lan, ts) = (ssh_host.trim(), lan_ip.trim(), tailscale_ip.trim());
     if !valid_host(h) {
@@ -167,7 +172,7 @@ pub struct Probe {
 }
 
 /// Ask the server for its real addresses (to spot a changed address).
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn settings_probe() -> Result<Probe, String> {
     let out = ssh::run("hostname; hostname -I; tailscale ip -4 2>/dev/null | head -1; true".into()).await?;
     let mut lines = out.lines();

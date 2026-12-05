@@ -38,7 +38,7 @@ pub struct AppKey {
 }
 
 /// Make (or reuse) ~/.ssh/homelab_manager_ed25519 and return its public key.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn setup_key() -> Result<AppKey, String> {
     let path = app_key_path();
     let mut created = false;
@@ -67,13 +67,13 @@ fn valid_host(v: &str) -> bool {
 }
 
 /// Try `host` (alias or user@address), with the app key or the normal SSH setup.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn setup_check(host: String, use_app_key: bool) -> Result<SetupCheck, String> {
     let host = host.trim().to_string();
     if !valid_host(&host) {
         return Err("Enter the server as user@address (like you@192.168.1.50) or an alias from ~/.ssh/config.".into());
     }
-    tauri::async_runtime::spawn_blocking(move || check_blocking(&host, use_app_key)).await.map_err(|e| e.to_string())
+    tokio::task::spawn_blocking(move || check_blocking(&host, use_app_key)).await.map_err(|e| e.to_string())
 }
 
 fn check_blocking(host: &str, use_app_key: bool) -> SetupCheck {
@@ -131,7 +131,7 @@ fn check_blocking(host: &str, use_app_key: bool) -> SetupCheck {
 }
 
 /// Save what the wizard found. Validates like the Settings page does.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn setup_save(host: String, use_app_key: bool, lan_ip: String, tailscale_ip: String, server_home: String) -> Result<(), String> {
     settings::settings_set(host, lan_ip, tailscale_ip)?;
     let home = server_home.trim();
@@ -146,7 +146,7 @@ pub fn setup_save(host: String, use_app_key: bool, lan_ip: String, tailscale_ip:
 }
 
 /// The connection already works (existing install): no wizard needed.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn setup_mark_done() -> Result<(), String> {
     let mut s = settings::load();
     if !s.setup_done {

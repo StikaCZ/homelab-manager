@@ -212,7 +212,7 @@ async fn apply(id: &str, running: bool) -> Result<(), String> {
 
 // ---------------------------------------------------------------- commands
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn game_settings(id: String) -> Result<GameSettings, String> {
     stack_containers(&id).await?;
     let running = is_running(&id).await;
@@ -296,7 +296,7 @@ fn rust_map_name(id: &str) -> String {
     format!("Map {seed} (size {size})")
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn game_settings_save(id: String, values: HashMap<String, String>) -> Result<String, String> {
     stack_containers(&id).await?;
     let fields = fields_for(&id);
@@ -322,7 +322,7 @@ pub async fn game_settings_save(id: String, values: HashMap<String, String>) -> 
     Ok("Saved. Restart the server to apply.".into())
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn game_world_load(id: String, world: String) -> Result<String, String> {
     let settings = game_settings(id.clone()).await?;
     let w = settings.worlds.iter().find(|w| w.id == world).ok_or("That world doesn't exist.")?;
@@ -358,7 +358,7 @@ pub async fn game_world_load(id: String, world: String) -> Result<String, String
     ))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn game_world_new(id: String, world: NewWorld) -> Result<String, String> {
     let settings = game_settings(id.clone()).await?;
     let name = check_world_name(world.name.trim())?.to_string();

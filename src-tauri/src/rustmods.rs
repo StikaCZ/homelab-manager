@@ -35,7 +35,7 @@ pub struct RustPlugin {
     author: Option<String>,
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn rust_list_plugins() -> Result<Vec<RustPlugin>, String> {
     let out = ssh::run(in_oxide(
         "mkdir -p /o/plugins /o/plugins-disabled; for d in plugins plugins-disabled; do for f in /o/$d/*.cs; do [ -e \"$f\" ] || continue; \
@@ -45,7 +45,7 @@ pub async fn rust_list_plugins() -> Result<Vec<RustPlugin>, String> {
     Ok(parse_list(&out))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn rust_set_enabled(name: String, enabled: bool) -> Result<(), String> {
     check_name(&name)?;
     let (from, to) = if enabled { ("plugins-disabled", "plugins") } else { ("plugins", "plugins-disabled") };
@@ -54,7 +54,7 @@ pub async fn rust_set_enabled(name: String, enabled: bool) -> Result<(), String>
     ssh::run(format!("{mv}{after}")).await.map(|_| ())
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn rust_remove_plugin(name: String) -> Result<(), String> {
     check_name(&name)?;
     ssh::run(format!(
@@ -67,7 +67,7 @@ pub async fn rust_remove_plugin(name: String) -> Result<(), String> {
 }
 
 /// Download (or update) a plugin from umod.org. Oxide picks it up by itself.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn rust_install_plugin(download_url: String) -> Result<String, String> {
     let name = download_url
         .strip_prefix("https://umod.org/plugins/")
@@ -87,7 +87,7 @@ pub async fn rust_install_plugin(download_url: String) -> Result<String, String>
 
 /// Search uMod for Rust plugins. Returns uMod's JSON as-is (the frontend reads it).
 /// Runs on the server so the app doesn't depend on uMod allowing browser requests.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn rust_search_plugins(query: String, page: u32) -> Result<String, String> {
     let q = encode(&query);
     let page = page.clamp(1, 100);

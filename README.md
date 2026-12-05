@@ -42,6 +42,37 @@ Download from **Releases**:
   Docker, `python3` and `cron`. Debian or Ubuntu is easiest. Everything the app adds runs
   in Docker under `/opt/homelab/<name>/`.
 
+## Web version (Docker)
+
+The same app in a browser, from any computer or phone (Windows and Mac too). Run it
+on your server, or any always-on machine:
+
+```yaml
+# compose.yaml
+services:
+  homelab-manager:
+    image: ghcr.io/stikacz/homelab-manager:latest
+    container_name: homelab-manager
+    ports:
+      - "8080:8080"
+    volumes:
+      - data:/data
+    restart: unless-stopped
+volumes:
+  data:
+```
+
+`docker compose up -d`, then open `http://<server>:8080`:
+
+1. **Choose a password.** The page controls your server, so it always asks for one.
+2. In the setup, pick **A key just for this app**, create it, and run the one command it
+   shows **on the server** (it adds the key to `~/.ssh/authorized_keys`).
+3. Enter the server as `user@address` (its home network address, not `localhost`).
+
+Update with `docker compose pull && docker compose up -d`. Keep port 8080 to your home
+network or Tailscale; don't make it public. Not in the web version yet: dragging films
+onto the app (use Jellyfin's own upload or a shared folder) and the "Update the app" button.
+
 ## First start
 
 1. **Welcome:** name your homelab and pick a look.
@@ -94,6 +125,7 @@ Needs Node.js, Rust and the Tauri build tools (`webkit2gtk-4.1`).
 ./run.sh               # dev mode with live reload
 ./install.sh           # release build + app launcher entry (./install.sh --remove to uninstall)
 ./make-installer.sh    # AppImage + .deb into installers/
+docker build -t homelab-manager .   # the web version
 npm run dev            # UI only in a browser at http://127.0.0.1:1420, with sample data
 cd src-tauri && cargo test
 ```

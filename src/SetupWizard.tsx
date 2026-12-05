@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, errorText } from "./api";
+import { api, errorText, inWeb } from "./api";
 import type { AppKey, SetupCheck } from "./types";
 
 interface Props {
@@ -109,24 +109,33 @@ export function SetupWizard({ initialHost, onDone, onCancel }: Props) {
             <input type="radio" checked={useAppKey} onChange={() => { setUseAppKey(true); setCheck(null); }} />
             <span>
               <strong>A key just for this app</strong> (recommended)
-              <span className="subtle small">No passwords or unlocking, ever: works straight after you log in and from the app menu. Trade-off: anyone who uses this PC can reach the server, so lock your PC when you're away.</span>
+              <span className="subtle small">{inWeb ? "The app makes its own key and keeps it in its data folder. Only someone who can log in to this page or read that folder can use it." : "No passwords or unlocking, ever: works straight after you log in and from the app menu. Trade-off: anyone who uses this PC can reach the server, so lock your PC when you're away."}</span>
             </span>
           </label>
-          <label className="choice">
+          {!inWeb && <label className="choice">
             <input type="radio" checked={!useAppKey} onChange={() => { setUseAppKey(false); setCheck(null); }} />
             <span>
               <strong>My existing SSH key</strong>
               <span className="subtle small">If <code>ssh {host || "user@server"}</code> already works in a terminal. If your key has a passphrase, you unlock it once after each login.</span>
             </span>
-          </label>
+          </label>}
           {useAppKey && (
             <div className="step-body">
               {!key ? (
                 <button className="btn" disabled={!!busy} onClick={makeKey}>{busy === "key" ? <span className="spinner" /> : "Create the app's key"}</button>
               ) : (
                 <>
-                  <p className="small">{key.created ? "Key created." : "Using the app's existing key."} Now let the server accept it: run this once in a terminal and enter the server password when asked:</p>
-                  <Copyable text={`ssh-copy-id -i ${key.path}.pub ${host || "user@server"}`} />
+                  {inWeb ? (
+                    <>
+                      <p className="small">{key.created ? "Key created." : "Using the app's existing key."} Now let the server accept it: log in to the server as <strong>{host.split("@")[0] || "your user"}</strong> and run this once:</p>
+                      <Copyable text={`mkdir -p ~/.ssh && echo '${key.publicKey}' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys`} />
+                    </>
+                  ) : (
+                    <>
+                      <p className="small">{key.created ? "Key created." : "Using the app's existing key."} Now let the server accept it: run this once in a terminal and enter the server password when asked:</p>
+                      <Copyable text={`ssh-copy-id -i ${key.path}.pub ${host || "user@server"}`} />
+                    </>
+                  )}
                 </>
               )}
             </div>

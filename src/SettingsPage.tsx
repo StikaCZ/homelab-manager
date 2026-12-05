@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, errorText } from "./api";
+import { api, errorText, inWeb, LOGGED_OUT } from "./api";
 import type { AppSettings, AppUpdateInfo, ServerProbe } from "./types";
 import { BrandMark, COLORS, DEFAULT_NAME, ICONS, ThemePicker, applyColor, applyTheme } from "./brand";
 
@@ -58,7 +58,7 @@ export function SettingsPage({ onSaved, onRunSetup, onBrand }: { onSaved: (s: Ap
       {error && <div className="logs-error">{error}</div>}
       {notice && !error && <div className="notice" onClick={() => setNotice(null)}>✓ {notice}</div>}
 
-      <AppUpdateCard />
+      {inWeb ? <WebUpdateCard /> : <AppUpdateCard />}
       <BrandCard initial={{ name: s.name, icon: s.icon, color: s.color, theme: s.theme }} onSaved={(b) => { setS({ ...s, ...b }); onBrand(b); }} />
 
       <section className="nightly page-card">
@@ -132,6 +132,30 @@ export function SettingsPage({ onSaved, onRunSetup, onBrand }: { onSaved: (s: Ap
         </div>
       </section>
     </div>
+  );
+}
+
+/** Web version: updating is a Docker pull; plus a way to log out. */
+function WebUpdateCard() {
+  async function logout() {
+    await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
+    window.dispatchEvent(new Event(LOGGED_OUT));
+  }
+  return (
+    <section className="nightly page-card">
+      <div className="nightly-head">
+        <strong>Web version</strong> <span className="subtle">running in Docker</span>
+      </div>
+      <div className="nightly-body">
+        <p className="small subtle">
+          To update, run this on the server, in the folder with the app's <code>compose.yaml</code>:
+        </p>
+        <pre className="update-log">docker compose pull && docker compose up -d</pre>
+        <div className="settings-actions">
+          <button className="btn ghost" onClick={logout}>Log out</button>
+        </div>
+      </div>
+    </section>
   );
 }
 

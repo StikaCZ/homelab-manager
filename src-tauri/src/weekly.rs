@@ -192,7 +192,7 @@ pub struct SummaryStatus {
     has_discord: bool,
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn summary_get() -> Result<SummaryStatus, String> {
     let out = ssh::run(format!(
         "cat {CONF} 2>/dev/null; echo; echo @@CRON@@; crontab -l 2>/dev/null | grep -F '{MARK}' | head -1; echo @@CONF@@; grep -E '^(TOPIC|DISCORD_WEBHOOK)=' /opt/homelab/alerts.conf 2>/dev/null; true"
@@ -233,7 +233,7 @@ async fn install(cfg: &SummaryConfig) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn summary_set(config: SummaryConfig) -> Result<(), String> {
     if config.day > 6 || config.hour > 23 {
         return Err("Pick a day and an hour.".into());
@@ -249,7 +249,7 @@ pub async fn summary_set(config: SummaryConfig) -> Result<(), String> {
 }
 
 /// Send one right now (uses the saved settings). Returns the text that was sent.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn summary_send_now(config: SummaryConfig) -> Result<String, String> {
     install(&config).await?;
     ssh::run(format!("{SCRIPT_PATH} && {SCRIPT_PATH} --print")).await.map(|o| o.trim().to_string())

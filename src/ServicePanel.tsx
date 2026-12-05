@@ -11,7 +11,7 @@ import { PlayersView } from "./PlayersView";
 import { RustPluginsView } from "./RustPluginsView";
 import { ART, ArtImage, DEFAULT_ART, STATE_LABEL } from "./ServiceCard";
 import { TmodView } from "./TmodView";
-import { api } from "./api";
+import { api, inWeb } from "./api";
 import type { Action, Job, Service } from "./types";
 
 export type PanelTab = "overview" | "players" | "settings" | "customise" | "media" | "mods" | "logs" | "maintenance";
@@ -44,7 +44,7 @@ export function ServicePanel(p: Props) {
   const hasPlayers = HAS_PLAYERS.has(service.id);
   const isJellyfin = service.id === "jellyfin";
   const current: PanelTab =
-    (tab === "mods" && !hasMods) || ((tab === "players" || tab === "settings") && !hasPlayers) || ((tab === "customise" || tab === "media") && !isJellyfin) ? "overview" : tab;
+    (tab === "mods" && !hasMods) || ((tab === "players" || tab === "settings") && !hasPlayers) || ((tab === "customise" || tab === "media") && !isJellyfin) || (tab === "media" && inWeb) ? "overview" : tab;
   const art = ART[service.id] ?? DEFAULT_ART;
 
   // Esc closes, unless a child (e.g. the log search) already handled it.
@@ -72,7 +72,7 @@ export function ServicePanel(p: Props) {
         <nav className="tabs panel-tabs" role="tablist">
           <TabButton active={current === "overview"} onClick={() => onTab("overview")}>Overview</TabButton>
           {hasPlayers && <TabButton active={current === "players"} onClick={() => onTab("players")}><Users size={14} /> Players</TabButton>}
-          {isJellyfin && <TabButton active={current === "media"} onClick={() => onTab("media")}><Clapperboard size={14} /> Add films &amp; shows</TabButton>}
+          {isJellyfin && !inWeb && <TabButton active={current === "media"} onClick={() => onTab("media")}><Clapperboard size={14} /> Add films &amp; shows</TabButton>}
           {isJellyfin && <TabButton active={current === "customise"} onClick={() => onTab("customise")}><Sparkles size={14} /> Customise</TabButton>}
           {hasPlayers && <TabButton active={current === "settings"} onClick={() => onTab("settings")}><Globe size={14} /> World</TabButton>}
           {hasMods && <TabButton active={current === "mods"} onClick={() => onTab("mods")}>{service.id === "rust" ? <><Plug size={14} /> Plugins</> : <><Puzzle size={14} /> Mods</>}</TabButton>}

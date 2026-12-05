@@ -163,12 +163,12 @@ pub(crate) async fn list_tunnels() -> Result<serde_json::Value, String> {
     Ok(v.get("tunnels").cloned().unwrap_or_else(|| serde_json::json!([])))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn public_status(id: String) -> Result<PublicStatus, String> {
     run("status", &id).await
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn public_set(id: String, on: bool) -> Result<PublicStatus, String> {
     run(if on { "on" } else { "off" }, &id).await
 }

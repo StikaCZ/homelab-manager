@@ -337,7 +337,7 @@ fn build(events: &str, running: bool, now: &str) -> Vec<PlayerStats> {
     list
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn players_history(game: String) -> Result<History, String> {
     if !is_valid_id(&game) {
         return Err("Bad server name.".into());
@@ -355,7 +355,7 @@ pub async fn players_history(game: String) -> Result<History, String> {
 }
 
 /// Install the recorder and run it every 2 minutes (and once right away).
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn players_tracking_enable() -> Result<(), String> {
     ssh::run_with_input(
         format!("mkdir -p /opt/homelab/bin && cat > {SCRIPT_PATH}.tmp && chmod 755 {SCRIPT_PATH}.tmp && mv -f {SCRIPT_PATH}.tmp {SCRIPT_PATH}"),
@@ -396,7 +396,7 @@ pub struct JoinNotifyStatus {
     has_discord: bool,
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn join_notify_get() -> Result<JoinNotifyStatus, String> {
     let out = ssh::run(format!("cat {NOTIFY} 2>/dev/null; echo; echo @@CONF@@; grep -E '^(TOPIC|DISCORD_WEBHOOK)=' /opt/homelab/alerts.conf 2>/dev/null; true")).await?;
     let (json_part, conf) = out.split_once("@@CONF@@").unwrap_or((&out, ""));
@@ -406,7 +406,7 @@ pub async fn join_notify_get() -> Result<JoinNotifyStatus, String> {
 }
 
 /// Save, and make sure the (updated) recorder is installed and running.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn join_notify_set(config: JoinNotify) -> Result<(), String> {
     let mut c = config;
     c.skip = c.skip.iter().map(|s| s.trim().chars().filter(|ch| !ch.is_control()).take(40).collect::<String>()).filter(|s| !s.is_empty()).take(50).collect();

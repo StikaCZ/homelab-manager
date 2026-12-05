@@ -65,7 +65,7 @@ pub struct Snapshot {
     notes: Vec<String>,
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn players_snapshot(game: String) -> Result<Snapshot, String> {
     match game.as_str() {
         "rust" => rust_snapshot().await,
@@ -76,7 +76,7 @@ pub async fn players_snapshot(game: String) -> Result<Snapshot, String> {
 }
 
 /// action: kick | ban | unban | whitelist_add | whitelist_remove
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn players_action(game: String, action: String, id: String, name: String, reason: String) -> Result<String, String> {
     let reason = clean_reason(&reason);
     match game.as_str() {

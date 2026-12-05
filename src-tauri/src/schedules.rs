@@ -70,7 +70,7 @@ fn parse_line(line: &str) -> Option<Schedule> {
     Some(Schedule { service, action: action.into(), days, hour, minute })
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn schedules_list() -> Result<Vec<Schedule>, String> {
     let out = ssh::run("crontab -l 2>/dev/null; true".into()).await?;
     let mut list: Vec<Schedule> = out.lines().filter_map(parse_line).collect();
@@ -79,7 +79,7 @@ pub async fn schedules_list() -> Result<Vec<Schedule>, String> {
 }
 
 /// Replace all of the app's schedule lines with `list` (other crontab lines are kept).
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn schedules_save(list: Vec<Schedule>) -> Result<(), String> {
     let mut lines = Vec::new();
     for s in &list {

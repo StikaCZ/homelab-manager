@@ -51,7 +51,7 @@ echo '##misc'; nproc; cut -d' ' -f1 /proc/loadavg; cut -d' ' -f1 /proc/uptime; \
 echo '##disk'; df -B1 --output=size,used / | tail -1; \
 echo '##docker'; docker stats --no-stream --format '{{json .}}'";
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn get_stats() -> Result<Stats, String> {
     let out = ssh::run(SCRIPT.into()).await?;
     Ok(parse(&out))

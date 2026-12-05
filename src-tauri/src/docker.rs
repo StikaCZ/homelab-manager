@@ -53,7 +53,7 @@ struct PsLine {
     labels: String,
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn check_connection() -> Result<ConnectionInfo, String> {
     let version = ssh::run("docker version --format '{{.Server.Version}}'".into()).await?;
     Ok(ConnectionInfo {
@@ -62,7 +62,7 @@ pub async fn check_connection() -> Result<ConnectionInfo, String> {
     })
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn list_services() -> Result<Vec<Service>, String> {
     let out = ssh::run(
         "docker ps -a --filter label=com.docker.compose.project --format '{{json .}}'".into(),
@@ -71,7 +71,7 @@ pub async fn list_services() -> Result<Vec<Service>, String> {
     Ok(parse_services(&out))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn service_action(id: String, action: String) -> Result<(), String> {
     if !is_valid_id(&id) {
         return Err(format!("'{id}' isn't a valid service name."));
@@ -93,7 +93,7 @@ pub async fn service_action(id: String, action: String) -> Result<(), String> {
 
 /// The last `lines` log lines of a stack (read-only). The UI polls this every
 /// couple of seconds, which keeps things simple: no long-lived streams to manage.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn get_logs(id: String, lines: u32) -> Result<String, String> {
     if !is_valid_id(&id) {
         return Err(format!("'{id}' isn't a valid service name."));

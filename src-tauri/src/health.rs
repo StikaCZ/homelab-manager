@@ -69,7 +69,7 @@ crontab -l 2>/dev/null | grep -qF '# homelab-manager alerts' || say info alerts 
 true
 "#;
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn health_check() -> Result<Vec<Issue>, String> {
     let out = ssh::run_script(SCRIPT.to_string()).await?;
     Ok(parse(&out))

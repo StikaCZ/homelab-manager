@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Archive, Bell, Clock, HardDrive, Megaphone, Plus, RefreshCw, Server, Settings as SettingsIcon, ShieldCheck } from "lucide-react";
-import { api, errorText, inTauri } from "./api";
+import { api, errorText, inTauri, inWeb } from "./api";
 import { HostStatsBar } from "./HostStatsBar";
 import { NightlyBar } from "./NightlyBar";
 import { AlertsBar } from "./AlertsBar";
@@ -356,7 +356,7 @@ export default function App() {
         </nav>
         <div className="sidebar-foot">
           <ConnectionBadge conn={conn} />
-          {!inTauri && <div className="preview-note">Browser preview · fake data</div>}
+          {!inTauri && !inWeb && <div className="preview-note">Browser preview · fake data</div>}
         </div>
       </aside>
 
@@ -399,7 +399,7 @@ export default function App() {
               />
             )}
             {!disconnected && services?.some((s) => s.id === "jellyfin") && (
-              <JellyfinStrip tick={updatedAt?.getTime() ?? 0} onAdd={() => openPanel("jellyfin", "media")} onConnect={() => openPanel("jellyfin", "customise")} />
+              <JellyfinStrip tick={updatedAt?.getTime() ?? 0} onAdd={inWeb ? undefined : () => openPanel("jellyfin", "media")} onConnect={() => openPanel("jellyfin", "customise")} />
             )}
             {services === null && !disconnected && (
               <div className="grid">{[0, 1, 2].map((i) => <div key={i} className="card skeleton" />)}</div>

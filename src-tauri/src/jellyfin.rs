@@ -195,7 +195,7 @@ async fn helper(action: &str, options: Value) -> Result<Value, String> {
     serde_json::from_str(out.trim().lines().last().unwrap_or("{}")).map_err(|_| format!("Unexpected answer: {}", out.trim()))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn jf_status() -> Result<Value, String> {
     if settings::load().jellyfin_key.is_none() {
         return Ok(json!({ "needsKey": true }));
@@ -204,7 +204,7 @@ pub async fn jf_status() -> Result<Value, String> {
 }
 
 /// Servers page card: counts, recently added (episodes grouped per show), who's watching.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn jf_dashboard() -> Result<Value, String> {
     if settings::load().jellyfin_key.is_none() {
         return Ok(json!({ "needsKey": true }));
@@ -215,7 +215,7 @@ pub async fn jf_dashboard() -> Result<Value, String> {
     Ok(v)
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn jf_set_key(key: String) -> Result<(), String> {
     let key = key.trim().to_string();
     if !(16..=128).contains(&key.len()) || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
@@ -236,7 +236,7 @@ pub struct Library {
 }
 
 /// action: theme | plugins | gpu | libraries
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn jf_apply(action: String, css: Option<String>, plugins: Option<Vec<String>>, libraries: Option<Vec<Library>>, language: Option<String>) -> Result<String, String> {
     let options = match action.as_str() {
         "theme" => {

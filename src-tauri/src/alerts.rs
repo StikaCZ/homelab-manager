@@ -154,7 +154,7 @@ pub struct AlertsStatus {
     announce: bool,
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn alerts_status() -> Result<AlertsStatus, String> {
     let out = ssh::run(format!(
         "command -v crontab >/dev/null && echo HAVECRON; crontab -l 2>/dev/null | grep -qF '{MARK}' && [ -x {SCRIPT_PATH} ] && echo ENABLED; cat {CONF} 2>/dev/null; true"
@@ -184,7 +184,7 @@ fn parse_status(out: &str) -> AlertsStatus {
 
 /// Save settings and turn alerts on or off. Keeps the existing topic; makes a
 /// new random one the first time.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn alerts_set(enabled: bool, checks: Checks, disk_pct: u8, mem_pct: u8, discord_webhook: String, announce: bool) -> Result<(), String> {
     if !(50..=99).contains(&disk_pct) || !(50..=99).contains(&mem_pct) {
         return Err("Thresholds must be between 50 and 99 %.".into());
@@ -243,7 +243,7 @@ fn valid_webhook(w: &str) -> bool {
             && w.chars().all(|c| c.is_ascii_alphanumeric() || "/:._-".contains(c)))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn alerts_test() -> Result<(), String> {
     ssh::run(format!(
         "[ -x {SCRIPT_PATH} ] || {{ echo 'Turn alerts on first.' >&2; exit 1; }}; {SCRIPT_PATH} --test || {{ echo 'Sending to ntfy failed. Does the server have internet access?' >&2; exit 1; }}"

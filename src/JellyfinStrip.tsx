@@ -6,7 +6,8 @@ import type { JfDashboard } from "./types";
 interface Props {
   /** Changes when the server list refreshes; used to re-check every couple of minutes. */
   tick: number;
-  onAdd: () => void;
+  /** Missing in the web version (no drag-and-drop upload there). */
+  onAdd?: () => void;
   onConnect: () => void;
 }
 
@@ -52,7 +53,7 @@ export function JellyfinStrip({ tick, onAdd, onConnect }: Props) {
       <div className="jf-head">
         <strong>Jellyfin</strong>
         {c && <span className="subtle small">{c.movies} films · {c.shows} shows · {c.episodes} episodes</span>}
-        <button className="btn small play push-right" onClick={onAdd}><Clapperboard size={14} /> Add films &amp; shows</button>
+        {onAdd && <button className="btn small play push-right" onClick={onAdd}><Clapperboard size={14} /> Add films &amp; shows</button>}
         <button className="btn small ghost" onClick={() => open("/web/")}><ExternalLink size={14} /> Open</button>
       </div>
 

@@ -56,7 +56,7 @@ pub struct Leftover {
     size: u64,
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn disk_report() -> Result<DiskReport, String> {
     let list = leftovers();
     let leftover_paths: String = list.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>().join(" ");
@@ -136,7 +136,7 @@ fn parse_report(out: &str, list: &[(String, String)]) -> DiskReport {
 }
 
 /// what: "images" | "trash" | a path from the leftovers file
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn disk_clean(what: String) -> Result<String, String> {
     match what.as_str() {
         "images" => {
