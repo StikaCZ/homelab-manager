@@ -120,7 +120,7 @@ fn check_blocking(host: &str, use_app_key: bool) -> SetupCheck {
                     "DOCKER" => c.docker = true,
                     "ACCESS" => c.docker_access = true,
                     "HOMELAB" => c.homelab_dir = true,
-                    "IPS" => c.lan_ips = v.split_whitespace().filter(|ip| ip.split('.').count() == 4 && !ip.starts_with("172.")).map(String::from).collect(),
+                    "IPS" => c.lan_ips = v.split_whitespace().filter(|ip| settings::is_home_ip(ip)).map(String::from).collect(),
                     "TS" => c.tailscale = Some(v.trim().to_string()).filter(|t| !t.is_empty()),
                     _ => {}
                 }

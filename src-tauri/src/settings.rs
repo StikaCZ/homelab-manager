@@ -171,13 +171,23 @@ pub struct Probe {
     hostname: String,
 }
 
+/// A home-network address: not Docker's internal networks (172.16–31.x) and
+/// not Tailscale (100.64–127.x, shown on its own).
+pub(crate) fn is_home_ip(a: &str) -> bool {
+    if !valid_ip(a) {
+        return false;
+    }
+    let o: Vec<u8> = a.split('.').filter_map(|x| x.parse().ok()).collect();
+    !(o[0] == 172 && (16..=31).contains(&o[1])) && !(o[0] == 100 && (64..=127).contains(&o[1])) && o[0] != 127
+}
+
 /// Ask the server for its real addresses (to spot a changed address).
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn settings_probe() -> Result<Probe, String> {
     let out = ssh::run("hostname; hostname -I; tailscale ip -4 2>/dev/null | head -1; true".into()).await?;
     let mut lines = out.lines();
     let hostname = lines.next().unwrap_or("").trim().to_string();
-    let addresses = lines.next().unwrap_or("").split_whitespace().filter(|a| valid_ip(a)).map(String::from).collect();
+    let addresses = lines.next().unwrap_or("").split_whitespace().filter(|a| is_home_ip(a)).map(String::from).collect();
     let tailscale = lines.next().map(|l| l.trim().to_string()).filter(|t| valid_ip(t));
     Ok(Probe { addresses, tailscale, hostname })
 }
@@ -191,6 +201,9 @@ mod tests {
         assert!(valid_ip("192.168.1.50"));
         assert!(!valid_ip("192.168.0.300"));
         assert!(!valid_ip("192.168.0"));
+        assert!(is_home_ip("192.168.0.156"));
+        assert!(!is_home_ip("172.17.0.1"));
+        assert!(!is_home_ip("100.64.69.85"));
         assert!(valid_host("debian"));
         assert!(valid_host("you@192.168.1.50"));
         assert!(!valid_host("-oProxyCommand=x"));
