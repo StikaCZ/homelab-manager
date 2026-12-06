@@ -94,6 +94,7 @@ pub fn run() {
             rustmods::rust_search_plugins,
             players::players_snapshot,
             players::players_action,
+            players::players_tool,
             history::players_history,
             history::players_tracking_enable,
             history::join_notify_get,

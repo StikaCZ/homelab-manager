@@ -62,7 +62,7 @@ The app never asks for your server password. Anything that needs `sudo` is shown
 
 ## What it does
 
-| | |
+| Feature | What you get |
 |---|---|
 | **Servers at a glance** | Start, stop, restart. Live CPU, memory and disk. A warning when something crashes or the disk fills up. |
 | **Add a server in a minute** | Games: Minecraft, Terraria, Rust, Valheim, Palworld, Satisfactory, CS2, Project Zomboid and more. Apps: Jellyfin, Pi-hole, Immich, Nextcloud, Home Assistant, Paperless-ngx, Vaultwarden and more. Or paste your own compose file. |

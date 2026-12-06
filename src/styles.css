@@ -1202,3 +1202,9 @@ code { background: var(--bg); border: 1px solid var(--border); color: var(--text
 .font-pick .font-sample { font-size: 22px; color: var(--text-strong); line-height: 1.1; }
 .font-pick.active { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); color: var(--text); }
 .join-error { margin: -4px 0 4px; }
+
+/* Players → Admin tools */
+.admin-tools { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.admin-buttons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.small-select { width: auto; padding: 4px 8px; font-size: 12px; }
+.console-reply { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); font-size: 12px; white-space: pre-wrap; max-height: 240px; overflow: auto; cursor: pointer; }

@@ -7,6 +7,26 @@ import { PlayerHistory } from "./PlayerHistory";
 import { BlockedIpsProvider, BlockedIpsSection, BlockIpButton } from "./BlockedIps";
 
 const POLL_MS = 10000;
+
+/** Admin tools per game: [tool, button label, what it does]. Checked again on the server side. */
+const TOOLS: Record<string, { player: [string, string, string][]; server: [string, string, string][]; difficulty?: boolean; console: string }> = {
+  rust: {
+    player: [["admin", "Make admin", "Full admin (owner) rights"], ["unadmin", "Remove admin", ""], ["moderator", "Make moderator", "Can kick and ban"], ["unmoderator", "Remove moderator", ""]],
+    server: [["save", "Save world", ""], ["day", "Make it day", ""], ["night", "Make it night", ""], ["clear_weather", "Clear weather", ""]],
+    console: "e.g. status, find kick, env.time 9",
+  },
+  minecraft: {
+    player: [["op", "Make operator", "Can use all commands"], ["deop", "Remove operator", ""], ["creative", "Creative", ""], ["survival", "Survival", ""], ["spectator", "Spectator", ""], ["heal", "Heal", ""]],
+    server: [["save", "Save world", ""], ["day", "Make it day", ""], ["night", "Make it night", ""], ["clear_weather", "Clear weather", ""], ["rain", "Make it rain", ""], ["whitelist_on", "Whitelist on", "Only listed players can join"], ["whitelist_off", "Whitelist off", "Anyone can join"]],
+    difficulty: true,
+    console: "e.g. list, tp Steve 0 80 0, give Steve diamond 5",
+  },
+  terraria: {
+    player: [],
+    server: [["save", "Save world", ""], ["dawn", "Dawn", ""], ["noon", "Noon", ""], ["dusk", "Dusk", ""], ["midnight", "Midnight", ""], ["settle", "Settle water", "Settles all liquids"]],
+    console: "e.g. playing, time, motd",
+  },
+};
 type Filter = "all" | "people" | "chat" | "warn";
 
 const KIND: Record<PlayerEvent["kind"], { icon: string; label: string }> = {
@@ -30,6 +50,9 @@ export function PlayersView({ service, onOpenUrl }: { service: Service; onOpenUr
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
   const [wlName, setWlName] = useState("");
+  const [message, setMessage] = useState("");
+  const [command, setCommand] = useState("");
+  const [consoleReply, setConsoleReply] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -58,6 +81,21 @@ export function PlayersView({ service, onOpenUrl }: { service: Service; onOpenUr
     } finally {
       setBusy(null);
       load();
+    }
+  }
+
+  async function tool(t: string, id = "", name = "", text = "") {
+    setBusy(`${t}:${id}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const reply = await api.playersTool(game, t, id, name, text);
+      if (t === "console") setConsoleReply(reply);
+      else setNotice(reply);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(null);
     }
   }
 
@@ -112,6 +150,7 @@ export function PlayersView({ service, onOpenUrl }: { service: Service; onOpenUr
                       </span>
                     </div>
                     <BlockIpButton ip={p.address} note={`${p.name} (${service.name})`} />
+                    <PlayerTools tools={TOOLS[game]?.player ?? []} p={p} busy={busy} onTool={(t) => tool(t, p.id, p.name)} />
                     <PlayerActions p={p} can={can} busy={busy} onAsk={(action) => setAsking({ action, id: p.id, name: p.name })} />
                   </li>
                 );
@@ -132,6 +171,35 @@ export function PlayersView({ service, onOpenUrl }: { service: Service; onOpenUr
               <button className="btn danger small" type="submit">{asking.action === "ban" ? "Ban" : "Kick"}</button>
               <button className="btn ghost small" type="button" onClick={() => setAsking(null)}>Cancel</button>
             </form>
+          )}
+
+          {/* ---- Admin tools ---- */}
+          {TOOLS[game] && (
+            <section className="admin-tools">
+              <h3 className="maint-heading">Admin tools</h3>
+              <form className="install-row" onSubmit={(e) => { e.preventDefault(); if (message.trim()) { tool("say", "", "", message); setMessage(""); } }}>
+                <input className="search wide" placeholder="Message to everyone on the server…" maxLength={200} value={message} onChange={(e) => setMessage(e.target.value)} />
+                <button className="btn play" type="submit" disabled={!message.trim() || !!busy}>Send</button>
+              </form>
+              <div className="admin-buttons">
+                {TOOLS[game].server.map(([t, label, hint]) => (
+                  <button key={t} className="btn ghost small" title={hint || label} disabled={!!busy} onClick={() => tool(t)}>
+                    {busy === `${t}:` ? <span className="spinner" /> : label}
+                  </button>
+                ))}
+                {TOOLS[game].difficulty && (
+                  <select className="search small-select" value="" disabled={!!busy} onChange={(e) => e.target.value && tool("difficulty", "", "", e.target.value)} aria-label="Difficulty">
+                    <option value="">Difficulty…</option>
+                    {["peaceful", "easy", "normal", "hard"].map((d) => <option key={d} value={d}>{d[0].toUpperCase() + d.slice(1)}</option>)}
+                  </select>
+                )}
+              </div>
+              <form className="install-row" onSubmit={(e) => { e.preventDefault(); if (command.trim()) tool("console", "", "", command); }}>
+                <input className="search wide mono" placeholder={`Any server command (${TOOLS[game].console})`} maxLength={200} value={command} onChange={(e) => setCommand(e.target.value)} />
+                <button className="btn" type="submit" disabled={!command.trim() || !!busy}>{busy === "console:" ? <span className="spinner" /> : "Run"}</button>
+              </form>
+              {consoleReply !== null && <pre className="console-reply" onClick={() => setConsoleReply(null)} title="Click to hide">{consoleReply}</pre>}
+            </section>
           )}
 
           {/* ---- History: IPs, sessions, playtime ---- */}
@@ -234,6 +302,17 @@ export function PlayersView({ service, onOpenUrl }: { service: Service; onOpenUr
       {snap && <BlockedIpsSection />}
     </div>
     </BlockedIpsProvider>
+  );
+}
+
+/** Per-player admin tools (make admin, game mode…) in a small menu. */
+function PlayerTools({ tools, p, busy, onTool }: { tools: [string, string, string][]; p: Player; busy: string | null; onTool: (t: string) => void }) {
+  if (!tools.length) return null;
+  return (
+    <select className="search small-select" value="" disabled={!!busy} onChange={(e) => e.target.value && onTool(e.target.value)} aria-label={`Admin tools for ${p.name}`}>
+      <option value="">Admin…</option>
+      {tools.map(([t, label, hint]) => <option key={t} value={t} title={hint}>{label}</option>)}
+    </select>
   );
 }
 

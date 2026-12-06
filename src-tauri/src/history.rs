@@ -424,7 +424,7 @@ pub async fn join_notify_set(config: JoinNotify) -> Result<(), String> {
 }
 
 /// Drop terminal colour codes ("\x1b[39;49m") that Terraria's console puts around names.
-fn strip_ansi(s: &str) -> String {
+pub(crate) fn strip_ansi(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut it = s.chars().peekable();
     while let Some(c) = it.next() {

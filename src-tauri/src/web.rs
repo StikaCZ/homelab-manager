@@ -456,6 +456,7 @@ async fn dispatch(name: &str, a: Value) -> Result<Value, String> {
         "media_web_plan" => res(media_plan(arg(&a, "items")?).await),
         "media_web_finish" => res(crate::media::finish(arg(&a, "ok")?, arg(&a, "failed")?, arg(&a, "changed")?).await),
         "scripts_refresh" => res(crate::scripts::scripts_refresh().await),
+        "players_tool" => res(crate::players::players_tool(arg(&a, "game")?, arg(&a, "tool")?, arg(&a, "id")?, arg(&a, "name")?, arg(&a, "text")?).await),
         "ui_set" => res(crate::settings::ui_set(arg(&a, "ui")?)),
         "adopt_scan" => res(crate::adopt::adopt_scan().await),
         "adopt_run" => res(crate::adopt::adopt_run(arg(&a, "project")?).await),

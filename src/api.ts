@@ -156,6 +156,8 @@ export interface Api {
   alertsTest(): Promise<void>;
   versionsSwitch(id: string, version: string): Promise<string>;
   playersAction(game: string, action: string, id: string, name: string, reason: string): Promise<string>;
+  /** Admin tools (make admin, game mode, say, time, weather, console…). */
+  playersTool(game: string, tool: string, id: string, name: string, text: string): Promise<string>;
   openUrl(url: string): Promise<void>;
 }
 
@@ -285,6 +287,7 @@ const real: Api = {
   alertsTest: () => invoke("alerts_test"),
   versionsSwitch: (id, version) => invoke("versions_switch", { id, version }),
   playersAction: (game, action, id, name, reason) => invoke("players_action", { game, action, id, name, reason }),
+  playersTool: (game, tool, id, name, text) => invoke("players_tool", { game, tool, id, name, text }),
   mcUploadMod: async (file) => {
     const core = await import("@tauri-apps/api/core");
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -1023,6 +1026,12 @@ const mock: Api = {
       actions: game === "minecraft" ? ["kick", "ban", "unban", "whitelist_add", "whitelist_remove"] : game === "rust" ? ["kick", "ban", "unban"] : ["kick", "ban"],
       notes: game === "terraria" ? ["The console pipe isn't set up yet, so the live list and kick/ban can't work. See \"Terraria console\" in the README (one restart)."] : [],
     };
+  },
+  async playersTool(_game, tool, _id, name, text) {
+    await sleep(500);
+    if (tool === "console") return text.startsWith("list") ? "There are 2 of a max of 20 players online: Steve, Alex" : "Done.";
+    if (tool === "say") return "Message sent to everyone.";
+    return name ? `Done: ${tool} for ${name}.` : `Done: ${tool}.`;
   },
   async playersAction(game, action, id, name, reason) {
     await sleep(600);

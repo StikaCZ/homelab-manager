@@ -87,6 +87,36 @@ pub async fn players_action(game: String, action: String, id: String, name: Stri
     }
 }
 
+/// Admin tools beyond kick/ban. `tool` is one of a fixed list per game (see
+/// PlayersView's TOOLS); `id`/`name` say which player (empty for server-wide
+/// tools); `text` is a chat message, a value (difficulty) or, for "console", a
+/// command typed by you. Everything is checked before it goes into a command.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn players_tool(game: String, tool: String, id: String, name: String, text: String) -> Result<String, String> {
+    match game.as_str() {
+        "rust" => rust_tool(&tool, &id, &name, &text).await,
+        "minecraft" => mc_tool(&tool, &id, &text).await,
+        "terraria" => tm_tool(&tool, &text).await,
+        _ => Err(format!("No admin tools for '{game}'.")),
+    }
+}
+
+/// Chat messages and console lines: one line, no quotes, backslashes or shell characters.
+fn clean_text(t: &str, max: usize) -> Result<String, String> {
+    let t: String = t
+        .chars()
+        .filter(|c| !c.is_control() && !"\"'`$\\;|<>".contains(*c))
+        .take(max)
+        .collect::<String>()
+        .trim()
+        .to_string();
+    if t.is_empty() {
+        Err("Type something first.".into())
+    } else {
+        Ok(t)
+    }
+}
+
 // ---------------------------------------------------------------- helpers
 
 /// Reasons go inside quotes in game commands: keep only harmless characters.
@@ -263,6 +293,43 @@ async fn rust_action(action: &str, id: &str, name: &str, reason: &str) -> Result
     })
 }
 
+async fn rust_rcon(cmds: &[String]) -> Result<String, String> {
+    let script: String = cmds
+        .iter()
+        .map(|c| format!("timeout 10 docker exec rust rcon '{c}' 2>&1 || {{ echo 'The server did not accept the command (is it running?).' >&2; exit 1; }}\n"))
+        .collect();
+    ssh::run_script(script).await
+}
+
+async fn rust_tool(tool: &str, id: &str, name: &str, text: &str) -> Result<String, String> {
+    let who = clean_reason(name);
+    let (cmds, done): (Vec<String>, String) = match tool {
+        "admin" => (vec![format!("ownerid {} \"{who}\" \"Made admin in Homelab Manager\"", rust_id(id)?), "server.writecfg".into()], format!("{who} is now an admin (owner). They may need to rejoin.")),
+        "unadmin" => (vec![format!("removeowner {}", rust_id(id)?), "server.writecfg".into()], format!("{who} is no longer an admin.")),
+        "moderator" => (vec![format!("moderatorid {} \"{who}\" \"Made moderator in Homelab Manager\"", rust_id(id)?), "server.writecfg".into()], format!("{who} is now a moderator. They may need to rejoin.")),
+        "unmoderator" => (vec![format!("removemoderator {}", rust_id(id)?), "server.writecfg".into()], format!("{who} is no longer a moderator.")),
+        "say" => (vec![format!("say \"{}\"", clean_text(text, 200)?)], "Message sent to everyone.".into()),
+        "save" => (vec!["server.save".into()], "World saved.".into()),
+        "day" => (vec!["env.time 12".into()], "It's midday now.".into()),
+        "night" => (vec!["env.time 0".into()], "It's midnight now.".into()),
+        "clear_weather" => (vec!["weather.load Clear".into()], "The weather is clear.".into()),
+        "console" => (vec![clean_text(text, 200)?], String::new()),
+        _ => return Err(format!("Rust can't do '{tool}'.")),
+    };
+    let out = rust_rcon(&cmds).await?;
+    Ok(if done.is_empty() { reply_or_done(&out) } else { done })
+}
+
+/// What the server answered, or "Done." when it said nothing.
+fn reply_or_done(out: &str) -> String {
+    let r: String = out.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
+    if r.is_empty() {
+        "Done.".into()
+    } else {
+        r.chars().take(1500).collect()
+    }
+}
+
 // ---------------------------------------------------------------- Minecraft
 
 const MC_PROPS: &str = "/opt/homelab/minecraft/data/server.properties";
@@ -419,6 +486,40 @@ async fn mc_action(action: &str, name: &str, reason: &str) -> Result<String, Str
     Ok(if reply.is_empty() { format!("Done: {action} {name}.") } else { reply })
 }
 
+async fn mc_tool(tool: &str, name: &str, text: &str) -> Result<String, String> {
+    let player = || mc_name(name);
+    let cmd = match tool {
+        "op" => format!("op {}", player()?),
+        "deop" => format!("deop {}", player()?),
+        "creative" => format!("gamemode creative {}", player()?),
+        "survival" => format!("gamemode survival {}", player()?),
+        "spectator" => format!("gamemode spectator {}", player()?),
+        "heal" => format!("effect give {} minecraft:instant_health 1 10", player()?),
+        "say" => format!("say {}", clean_text(text, 200)?),
+        "save" => "save-all".into(),
+        "day" => "time set day".into(),
+        "night" => "time set night".into(),
+        "clear_weather" => "weather clear".into(),
+        "rain" => "weather rain".into(),
+        "difficulty" => match text {
+            "peaceful" | "easy" | "normal" | "hard" => format!("difficulty {text}"),
+            _ => return Err("Pick peaceful, easy, normal or hard.".into()),
+        },
+        "whitelist_on" => "whitelist on".into(),
+        "whitelist_off" => "whitelist off".into(),
+        "console" => clean_text(text, 200)?.trim_start_matches('/').to_string(),
+        _ => return Err(format!("Minecraft can't do '{tool}'.")),
+    };
+    let out = ssh::run_script(mc_rcon_script(&[cmd])).await?;
+    if out.contains("##RCONOFF##") {
+        return Err("RCON is off on the Minecraft server. Turn it on in server.properties (enable-rcon=true and an rcon.password), then restart it.".into());
+    }
+    if out.contains("##RCONAUTH##") {
+        return Err("The RCON password was rejected.".into());
+    }
+    Ok(reply_or_done(rsection(&out, "R0")))
+}
+
 // ---------------------------------------------------------------- Terraria
 
 /// Terraria names can have spaces; allow a safe subset.
@@ -472,6 +573,8 @@ async fn tm_snapshot() -> Result<Snapshot, String> {
 fn parse_tm_playing(text: &str) -> Vec<Player> {
     text.lines()
         .filter_map(|l| {
+            // The console colours its output ("\x1b[39;49mSteve (1.2.3.4:5)"): drop the codes first.
+            let l = crate::history::strip_ansi(l);
             let l = l.trim().trim_start_matches(':').trim();
             let open = l.rfind(" (")?;
             let inner = l[open + 2..].strip_suffix(')')?;
@@ -486,6 +589,8 @@ fn parse_tm_playing(text: &str) -> Vec<Player> {
 }
 
 fn parse_tm_event(line: &str) -> Option<Event> {
+    let clean = crate::history::strip_ansi(line);
+    let line = clean.as_str();
     let (time, msg) = split_ts(line);
     let msg = msg.trim().trim_start_matches(':').trim();
     let ev = |kind, player: &str, text: &str| Some(Event { time: time.into(), kind, player: player.into(), text: text.into() });
@@ -522,11 +627,29 @@ async fn tm_action(action: &str, name: &str) -> Result<String, String> {
     }
 }
 
+async fn tm_tool(tool: &str, text: &str) -> Result<String, String> {
+    let (cmd, done) = match tool {
+        "say" => (format!("say {}", clean_text(text, 200)?), "Message sent to everyone."),
+        "save" => ("save".to_string(), "World saved."),
+        "dawn" | "noon" | "dusk" | "midnight" => (tool.to_string(), "Time changed."),
+        "settle" => ("settle".to_string(), "Water and lava settled."),
+        "console" => (clean_text(text, 200)?, "Sent to the console (its answer shows in the Logs tab)."),
+        _ => return Err(format!("Terraria can't do '{tool}'.")),
+    };
+    tm_console(&cmd).await.map(|_| done.to_string())
+}
+
 // ---------------------------------------------------------------- tests
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_is_cleaned() {
+        assert_eq!(clean_text("Hi 'all'; rm -rf $HOME", 200).unwrap(), "Hi all rm -rf HOME");
+        assert!(clean_text("  ", 200).is_err());
+    }
 
     #[test]
     fn reasons_are_cleaned() {
@@ -579,6 +702,14 @@ mod tests {
         assert!(mc_name("Sam; op me").is_err());
         let s = mc_rcon_script(&["list".into()]);
         assert!(s.contains("json.loads(\"[\\\"list\\\"]\")"));
+    }
+
+    #[test]
+    fn terraria_with_colour_codes() {
+        let p = parse_tm_playing("\x1b[39;49m: Steve (192.168.1.20:51234)\x1b[0m\r\n");
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].name, "Steve");
+        assert_eq!(p[0].address.as_deref(), Some("192.168.1.20"));
     }
 
     #[test]
