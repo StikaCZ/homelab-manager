@@ -1,7 +1,7 @@
 # Homelab Manager, web version. Runs on the server it manages.
 #
 # Change the two lines marked ← below, then:  docker compose up -d
-# Open http://<this machine's address>:<HM_PORT> and choose a password.
+# Open http://<this machine's address>:8080 and choose a password.
 # Update later with:  docker compose pull && docker compose up -d
 services:
   homelab-manager:
@@ -9,18 +9,18 @@ services:
     container_name: homelab-manager
     restart: unless-stopped
 
-    # The app manages this machine directly (it runs your servers' commands as
-    # your user), so it shares the machine's network and processes. That's why
-    # it runs as root and privileged inside the container. Keep the page on
-    # your home network or Tailscale; never put it on the internet.
-    network_mode: host
-    pid: host
-    privileged: true
-    user: "0:0"
+    ports:
+      - "8080:8080"          # ← outside:inside. If 8080 is already used on this machine, change the LEFT number (e.g. "8081:8080").
 
     environment:
       HM_LOCAL_USER: "you"   # ← your username on this machine (type: whoami)
-      HM_PORT: "8080"        # ← the web page's port. If 8080 is already used, pick another (e.g. 8081).
+
+    # Local mode: the app runs your servers' commands on this machine, as you,
+    # through the machine's own processes. That needs these three lines.
+    # Keep the page on your home network or Tailscale; never put it on the internet.
+    pid: host
+    privileged: true
+    user: "0:0"
 
     volumes:
       - ./data:/data         # settings and your password

@@ -61,16 +61,17 @@ services:
     container_name: homelab-manager
     restart: unless-stopped
 
-    # The app manages this machine directly (it runs your servers' commands as
-    # your user), so it shares the machine's network and processes.
-    network_mode: host
-    pid: host
-    privileged: true
-    user: "0:0"
+    ports:
+      - "8080:8080"          # ← outside:inside. If 8080 is already used, change the LEFT number (e.g. "8081:8080").
 
     environment:
       HM_LOCAL_USER: "you"   # ← your username on this machine (type: whoami)
-      HM_PORT: "8080"        # ← the web page's port. If 8080 is already used, pick another (e.g. 8081).
+
+    # Local mode: the app runs your servers' commands on this machine, as you,
+    # through the machine's own processes. That needs these three lines.
+    pid: host
+    privileged: true
+    user: "0:0"
 
     volumes:
       - ./data:/data         # settings and your password
@@ -78,10 +79,10 @@ services:
 
 **Change the two lines marked ←:**
 
+- `ports`: **outside:inside**. The right number (`8080`) is the port inside the container: leave it.
+  The left number is the port you open in your browser. To check whether 8080 is free on this machine,
+  run `ss -ltn | grep :8080`. If that prints anything, it's taken: use another left number, like `"8081:8080"`.
 - `HM_LOCAL_USER`: your username. Type `whoami` to see it.
-- `HM_PORT`: the port for the web page. To check whether 8080 is free, run `ss -ltn | grep :8080`.
-  If that prints anything, it's taken: use another number, like `8081`.
-  (Because of `network_mode: host`, the port is set here, not with a `ports:` section.)
 
 **3. Start it:**
 
@@ -89,7 +90,7 @@ services:
 cd ~/homelab-manager && docker compose up -d
 ```
 
-Open **`http://<the server's address>:8080`** (or your port) and choose a password. It finds the
+Open **`http://<the server's address>:8080`** (or the left number you chose) and choose a password. It finds the
 server's address and settings by itself, so there's no setup to do.
 
 > Keep the page on your home network (or Tailscale). Don't put it on the internet: it controls your server.
@@ -160,7 +161,8 @@ Already have servers made with Docker Compose (Dockge, Portainer…)? **Add serv
 <summary><b>"Can't talk to the server"</b></summary>
 
 - **Web version:** check `compose.yaml` has `pid: host`, `privileged: true` and `user: "0:0"`, and that
-  `HM_LOCAL_USER` is your username (`whoami`). Then `docker compose up -d` again.
+  `HM_LOCAL_USER` is your username (`whoami`). Then `docker compose up -d` again. `docker ps` shows
+  whether it's `healthy`, and `docker logs homelab-manager` shows what it's doing.
 - **Desktop app:** check the server is on, and try `ssh you@your-server` in a terminal. If that asks for a
   password, run the setup again (**Settings → Run the setup wizard**) and use **A key just for this app**.
 </details>

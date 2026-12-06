@@ -548,6 +548,30 @@ async fn local_mode_setup() {
     println!("Local mode: managing this machine as {user} (address {}).", if s.lan_ip.is_empty() { "unknown" } else { &s.lan_ip });
 }
 
+/// For Docker's health check (and you): is the web server up?
+async fn health() -> Response {
+    Json(json!({ "ok": true, "version": VERSION })).into_response()
+}
+
+/// Stop cleanly on "docker stop" (SIGTERM) or Ctrl+C: finish what's in flight, then exit.
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let term = async {
+        if let Ok(mut s) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            s.recv().await;
+        }
+    };
+    #[cfg(not(unix))]
+    let term = std::future::pending::<()>();
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = term => {},
+    }
+}
+
 /// No framing by other pages (clickjacking), no type guessing, no referrers leaking addresses.
 async fn security_headers(mut res: Response) -> Response {
     let h = res.headers_mut();
@@ -569,6 +593,7 @@ pub async fn serve() {
     let pages = ServeDir::new(&dir).fallback(ServeFile::new(dir.join("index.html")));
     let state: Shared = Arc::new(AppState::default());
     let app = Router::new()
+        .route("/api/health", get(health))
         .route("/api/auth", get(auth_status))
         .route("/api/auth/setup", post(auth_setup))
         .route("/api/auth/login", post(auth_login))
@@ -584,7 +609,8 @@ pub async fn serve() {
     if !has_password() {
         println!("Open it in a browser to choose your password.");
     }
-    axum::serve(listener, app).await.expect("Web server stopped");
+    axum::serve(listener, app).with_graceful_shutdown(shutdown_signal()).await.expect("Web server stopped");
+    println!("Homelab Manager (web) stopped.");
 }
 
 #[cfg(test)]
