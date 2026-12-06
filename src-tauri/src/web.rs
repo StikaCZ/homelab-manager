@@ -35,7 +35,14 @@ struct AppState {
     sessions: Mutex<HashMap<String, Instant>>,
     /// Serialises password checks so guessing is slow.
     login_lock: tokio::sync::Mutex<()>,
+    /// Wrong passwords in a row (each one makes the next try wait longer).
+    failures: std::sync::atomic::AtomicU32,
 }
+
+/// When the app started: the first password can only be chosen soon after a start,
+/// so someone else on the network can't claim an unattended install later.
+static STARTED: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+const SETUP_WINDOW: Duration = Duration::from_secs(30 * 60);
 type Shared = Arc<AppState>;
 
 fn password_file() -> PathBuf {
@@ -94,6 +101,9 @@ async fn auth_setup(State(state): State<Shared>, Json(body): Json<PasswordBody>)
     if has_password() {
         return err(StatusCode::FORBIDDEN, "A password is already set. Log in instead.");
     }
+    if STARTED.get().is_some_and(|t| t.elapsed() > SETUP_WINDOW) {
+        return err(StatusCode::FORBIDDEN, "For safety, the first password can only be chosen in the first 30 minutes after the app starts. Restart it (docker compose restart) and try again.");
+    }
     if body.password.chars().count() < 8 {
         return err(StatusCode::BAD_REQUEST, "Use at least 8 characters.");
     }
@@ -121,21 +131,48 @@ async fn auth_login(State(state): State<Shared>, Json(body): Json<PasswordBody>)
     let _guard = state.login_lock.lock().await;
     let stored = std::fs::read_to_string(password_file()).unwrap_or_default();
     let ok = PasswordHash::new(stored.trim()).is_ok_and(|h| Argon2::default().verify_password(body.password.as_bytes(), &h).is_ok());
+    use std::sync::atomic::Ordering;
     if !ok {
-        tokio::time::sleep(Duration::from_secs(2)).await;
+        let n = state.failures.fetch_add(1, Ordering::SeqCst) + 1;
+        // 2 s, then longer and longer after 5 wrong tries in a row (up to a minute each).
+        let wait = if n <= 5 { 2 } else { (2u64 << (n - 5).min(5)).min(60) };
+        tokio::time::sleep(Duration::from_secs(wait)).await;
         return err(StatusCode::UNAUTHORIZED, "Wrong password.");
     }
+    state.failures.store(0, Ordering::SeqCst);
     session_response(&state)
 }
 
 async fn auth_logout(State(state): State<Shared>, headers: HeaderMap) -> Response {
+    if !same_origin(&headers) {
+        return err(StatusCode::FORBIDDEN, "Requests from other sites aren't allowed.");
+    }
     if let Some(t) = token_from(&headers) {
         state.sessions.lock().unwrap().remove(&t);
     }
     ([(header::SET_COOKIE, format!("{COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"))], Json(json!({ "ok": true }))).into_response()
 }
 
+/// Requests must come from this app's own page. Browsers treat other ports on the
+/// same server (Jellyfin, n8n…) as the same site, so the SameSite cookie alone
+/// isn't enough: check the Origin header, and require JSON for commands (which a
+/// page elsewhere can't send without the browser asking this server first).
+fn same_origin(headers: &HeaderMap) -> bool {
+    let host = headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
+    match headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
+        None => true, // not from a browser page (or a same-origin GET)
+        Some(origin) => origin.split_once("://").map(|(_, rest)| rest) == Some(host),
+    }
+}
+
 async fn cmd(State(state): State<Shared>, headers: HeaderMap, Path(name): Path<String>, body: Bytes) -> Response {
+    if !same_origin(&headers) {
+        return err(StatusCode::FORBIDDEN, "Requests from other sites aren't allowed.");
+    }
+    let json = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("application/json"));
+    if !json {
+        return err(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Commands must be sent as JSON.");
+    }
     if !logged_in(&state, &headers) {
         return err(StatusCode::UNAUTHORIZED, "Please log in again.");
     }
@@ -154,6 +191,9 @@ async fn cmd(State(state): State<Shared>, headers: HeaderMap, Path(name): Path<S
 }
 
 async fn upload_mod(State(state): State<Shared>, headers: HeaderMap, body: Bytes) -> Response {
+    if !same_origin(&headers) {
+        return err(StatusCode::FORBIDDEN, "Requests from other sites aren't allowed.");
+    }
     if !logged_in(&state, &headers) {
         return err(StatusCode::UNAUTHORIZED, "Please log in again.");
     }
@@ -288,6 +328,9 @@ async fn upload_media(
 ) -> Response {
     use futures_util::StreamExt;
     use tokio::io::AsyncWriteExt;
+    if !same_origin(&headers) {
+        return err(StatusCode::FORBIDDEN, "Requests from other sites aren't allowed.");
+    }
     if !logged_in(&state, &headers) {
         return err(StatusCode::UNAUTHORIZED, "Please log in again.");
     }
@@ -502,7 +545,21 @@ async fn local_mode_setup() {
     println!("Local mode: managing this machine as {user} (address {}).", if s.lan_ip.is_empty() { "unknown" } else { &s.lan_ip });
 }
 
+/// No framing by other pages (clickjacking), no type guessing, no referrers leaking addresses.
+async fn security_headers(mut res: Response) -> Response {
+    let h = res.headers_mut();
+    h.insert(header::X_FRAME_OPTIONS, header::HeaderValue::from_static("DENY"));
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, header::HeaderValue::from_static("nosniff"));
+    h.insert(header::REFERRER_POLICY, header::HeaderValue::from_static("no-referrer"));
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        header::HeaderValue::from_static("frame-ancestors 'none'; base-uri 'self'; form-action 'self'"),
+    );
+    res
+}
+
 pub async fn serve() {
+    let _ = STARTED.set(Instant::now());
     tokio::spawn(local_mode_setup());
     let port: u16 = std::env::var("HM_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8080);
     let dir = PathBuf::from(std::env::var("HM_WEB_DIR").unwrap_or_else(|_| "/app/dist".into()));
@@ -517,6 +574,7 @@ pub async fn serve() {
         .route("/api/upload/mc_upload_mod", post(upload_mod).layer(DefaultBodyLimit::max(200 * 1024 * 1024)))
         .route("/api/upload/media", post(upload_media).layer(DefaultBodyLimit::disable()))
         .fallback_service(pages)
+        .layer(axum::middleware::map_response(security_headers))
         .with_state(state);
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await.expect("Couldn't open the web port");
     println!("Homelab Manager (web) is running on port {port}.");

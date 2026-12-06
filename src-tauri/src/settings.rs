@@ -99,7 +99,14 @@ pub fn load() -> Settings {
 pub fn save(s: &Settings) -> Result<(), String> {
     let p = path();
     std::fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
-    std::fs::write(&p, serde_json::to_string_pretty(s).unwrap()).map_err(|e| format!("Couldn't save settings: {e}"))
+    std::fs::write(&p, serde_json::to_string_pretty(s).unwrap()).map_err(|e| format!("Couldn't save settings: {e}"))?;
+    // Only you can read it: it can hold your Jellyfin API key.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
 }
 
 fn valid_ip(v: &str) -> bool {
