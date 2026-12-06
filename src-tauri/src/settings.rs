@@ -224,9 +224,9 @@ mod tests {
         assert!(valid_ip("192.168.1.50"));
         assert!(!valid_ip("192.168.0.300"));
         assert!(!valid_ip("192.168.0"));
-        assert!(is_home_ip("192.168.0.156"));
+        assert!(is_home_ip("192.168.1.50"));
         assert!(!is_home_ip("172.17.0.1"));
-        assert!(!is_home_ip("100.64.69.85"));
+        assert!(!is_home_ip("100.100.10.20"));
         assert!(is_hex_color("#4c8dff"));
         assert!(!is_hex_color("#4c8dfz"));
         assert!(!is_hex_color("blue"));

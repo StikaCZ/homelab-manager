@@ -1,116 +1,137 @@
 # Homelab Manager
 
-A desktop app for running a home server without the terminal. Game servers,
-Jellyfin, backups and more, in Docker on a Linux server, managed from your PC.
+**Run your home server without the terminal.** Game servers, Jellyfin, backups and more,
+all from one app on your PC, or from any browser.
 
-It connects to your server over SSH (with your own key, or one it makes just for
-itself). No account, no cloud: everything stays between your PC and your server.
+No account, no cloud: the app talks straight to your server.
 
-## What it does
+---
 
-- **Servers at a glance:** start, stop and restart everything; live CPU, memory and disk.
-  A health strip tells you when something crashed or the disk is filling up.
-- **Add a server in a minute:** a catalog of games (Valheim, Palworld, Satisfactory,
-  Project Zomboid, Enshrouded, V Rising, Core Keeper, 7 Days to Die, CS2, Minecraft
-  Paper/Bedrock/Modrinth modpacks…) and apps (Vaultwarden, Immich, Nextcloud,
-  Pi-hole, AdGuard Home, Home Assistant, Paperless-ngx, Gitea, Navidrome, Homepage, VS Code…). You can also paste your own compose file.
-- **Players:** who's online, kick/ban/whitelist, play history with playtime, IP bans,
-  join notifications to your phone or Discord.
-- **Friends can join:** each game shows how to join at home, over Tailscale, or from
-  anywhere with one click on **Make it public** (a free [playit.gg](https://playit.gg) tunnel).
-- **Mods:** Minecraft (Modrinth), Terraria/tModLoader (Steam Workshop) and Rust (uMod) search and install.
-- **Backups:** one click, nightly, a copy on your PC, restore in two clicks;
-  automatic updates with a backup first.
-- **Jellyfin:** drop films and shows onto the app and they're named and filed
-  for Jellyfin; recently added and who's watching on the dashboard.
-- **Alerts and a weekly summary** to your phone ([ntfy](https://ntfy.sh)) and/or Discord.
-- **Status page** for your players, **schedules**, **disk clean-up**, and a
-  **security check** with a score and fixes.
-- Make it yours: name your homelab, pick an icon, a colour and one of 8 designs.
+## What you need
+
+- **A server:** any always-on Linux computer at home. An old PC is fine. Debian or Ubuntu is easiest.
+- **Your PC:** Linux, to use the desktop app. **Or** any computer or phone, to use the web version.
+
+---
 
 ## Install
 
-Download from **Releases**:
+Pick **one**.
 
-- **`.deb`** for Debian, Ubuntu, Mint or Pop!_OS: `sudo apt install ./Homelab*.deb`
-- **`.AppImage`** for any Linux: make it executable (`chmod +x Homelab*.AppImage`) and run it.
+### Option A: Desktop app (Linux)
 
-### What you need
+1. Go to **[Releases](https://github.com/StikaCZ/homelab-manager/releases/latest)**.
+2. Download the file for your system:
 
-- **Your PC:** Linux with `ssh` and `rsync`.
-- **A server:** an always-on Linux machine on your network (an old PC is fine), with SSH,
-  Docker, `python3` and `cron`. Debian or Ubuntu is easiest. Everything the app adds runs
-  in Docker under `/opt/homelab/<name>/`.
+   | Your Linux | Download | Then |
+   |---|---|---|
+   | Ubuntu, Debian, Mint, Pop!_OS | the `.deb` | `sudo apt install ./Homelab*.deb` |
+   | Anything else | the `.AppImage` | right-click → Properties → allow running as a program, then double-click it |
 
-## Web version (Docker)
+3. Open **Homelab Manager** from your app menu.
 
-The same app in a browser, from any computer or phone (Windows and Mac too). Run it
-on your server, or any always-on machine:
+### Option B: Web version (any computer or phone)
 
-```yaml
-# compose.yaml
-services:
-  homelab-manager:
-    image: ghcr.io/stikacz/homelab-manager:latest
-    container_name: homelab-manager
-    ports:
-      - "8080:8080"
-    volumes:
-      - data:/data
-    restart: unless-stopped
-volumes:
-  data:
+Runs in Docker on your server, and you open it in a browser. On the server, run:
+
+```bash
+mkdir -p ~/homelab-manager && cd ~/homelab-manager && curl -fsSLo compose.yaml https://raw.githubusercontent.com/StikaCZ/homelab-manager/main/docker/compose.yaml && docker compose up -d
 ```
 
-`docker compose up -d`, then open `http://<server>:8080`:
+Then open **`http://<your server's address>:8080`** and choose a password.
 
-1. **Choose a password.** The page controls your server, so it always asks for one.
-2. In the setup, pick **A key just for this app**, create it, and run the one command it
-   shows **on the server** (it adds the key to `~/.ssh/authorized_keys`).
-3. Enter the server as `user@address` (its home network address, not `localhost`).
+> Keep port 8080 to your home network (or Tailscale). Don't put it on the internet: this page controls your server.
 
-When a new version is released, the web version says so in its sidebar: **Settings → Update** pulls it and restarts by itself (or run `docker compose pull && docker compose up -d`). Keep port 8080 to your home
-network or Tailscale; don't make it public. Films and shows can be dropped onto the web version too (Jellyfin → Add films & shows); subtitles
-only come along in the desktop app.
+---
 
 ## First start
 
-1. **Welcome:** name your homelab and pick a look.
-2. **Connect:** enter the server as `user@address`. Choose **A key just for this app**,
-   create it, and run the one `ssh-copy-id` command it shows (asks for the server password once).
-3. **Connect & check** tests Docker, your Docker access and `/opt/homelab`, with a
-   copy-paste fix for anything missing.
+The app walks you through it:
 
-Then press **Add server**. Good first steps: turn on **nightly backups**, **alerts**,
-and look at the **Security** page.
+1. **Welcome:** give your homelab a name and pick a look.
+2. **Connect:** enter your server as `you@192.168.1.50` (your username and the server's address).
+   Pick **A key just for this app**, press **Create**, then run the one command it shows.
+3. **Connect & check:** it checks Docker and everything else, and shows a copy-paste fix for anything missing.
 
-The app never asks for or stores your server password. Things that need `sudo` are shown
-as a command for you to run yourself.
+Then press **Add server** and pick something. Good first steps: turn on **nightly backups**
+and **alerts**, and open the **Security** page.
 
-## Servers you already have
+The app never asks for your server password. Anything that needs `sudo` is shown as a command for you to run.
 
-Already running servers with Docker Compose elsewhere (Dockge's `/opt/stacks`, Portainer,
-a folder in your home)? **Add server → Servers you already have** finds them and moves each
-into `/opt/homelab/<name>/` with its data: it's stopped for a few seconds, moved, and started
-again. Folders owned by root get a one-line `sudo` command to run instead.
+---
 
-A stack appears when its containers were started by `docker compose` from
-`/opt/homelab/<name>/compose.yaml`. Optional labels on a service:
+## What it does
+
+| | |
+|---|---|
+| **Servers at a glance** | Start, stop, restart. Live CPU, memory and disk. A warning when something crashes or the disk fills up. |
+| **Add a server in a minute** | Games: Minecraft, Terraria, Rust, Valheim, Palworld, Satisfactory, CS2, Project Zomboid and more. Apps: Jellyfin, Pi-hole, Immich, Nextcloud, Home Assistant, Paperless-ngx, Vaultwarden and more. Or paste your own compose file. |
+| **Friends can join** | Each game shows its address for home, Tailscale and the internet: **Open on my router** (automatic port forwarding) or **Make it public** (a free playit.gg tunnel). |
+| **Players** | Who's online, kick, ban, whitelist, play history, and a ping when someone joins. |
+| **Mods** | Search and install for Minecraft, Terraria (tModLoader) and Rust. |
+| **Backups** | One click or every night, a copy on your PC, restore in two clicks. Automatic updates make a backup first. |
+| **Jellyfin** | Drop films and shows onto the app and they're named and filed for you. |
+| **Alerts** | To your phone or Discord, plus a weekly summary. |
+| **Make it yours** | Your name, icon and colour, 18 designs, fonts, your own wallpaper (pictures or videos) and live backgrounds. |
+
+Already have servers made with Docker Compose (Dockge, Portainer…)? **Add server → Servers you already have** moves them in, data and all.
+
+---
+
+## Updating
+
+- **Desktop app:** download the new version from [Releases](https://github.com/StikaCZ/homelab-manager/releases/latest) and install it the same way.
+- **Web version:** when there's a new version, the sidebar says so. Press **Update** and it restarts by itself.
+
+---
+
+## Help
+
+<details>
+<summary><b>"Can't talk to the server"</b></summary>
+
+Check the server is on, and try `ssh you@your-server` in a terminal. If that asks for a password,
+run the setup again (**Settings → Run the setup wizard**) and use **A key just for this app**.
+</details>
+
+<details>
+<summary><b>My friends can't join a game</b></summary>
+
+At home, use the **At home** address. From outside, open the game's card → **How to join**, then press
+**Open on my router** (your router needs UPnP switched on) or **Make it public** (free playit.gg account).
+</details>
+
+<details>
+<summary><b>Where are my servers' files?</b></summary>
+
+On the server, in `/opt/homelab/<name>/`. Each one is a normal Docker Compose folder.
+</details>
+
+---
+
+## Advanced
+
+<details>
+<summary>Labels for servers you add yourself</summary>
+
+A server shows up in the app when it's started by `docker compose` from `/opt/homelab/<name>/compose.yaml`.
+Optional labels:
 
 ```yaml
 labels:
-  homelab.name: "Jellyfin"                  # display name
+  homelab.name: "Jellyfin"                  # name on the card
   homelab.url: "http://192.168.1.50:8096"   # adds an "Open" button
-  homelab.backup: "/config"                 # what to back up (paths inside the container); "skip" for none
+  homelab.backup: "/config"                 # what to back up (inside the container); "skip" for none
 ```
+</details>
 
-**Minecraft** (folder `minecraft`, `itzg/minecraft-server`): for the Players tab's live list
-and kick/ban, turn on RCON in `data/server.properties`: `enable-rcon=true` and an `rcon.password`.
+<details>
+<summary>Minecraft and Terraria player lists</summary>
 
-### Terraria console
+**Minecraft** (`itzg/minecraft-server`): turn on RCON in `data/server.properties`
+(`enable-rcon=true` and an `rcon.password`) for the live player list and kick/ban.
 
-For the Players tab on a tModLoader server (folder `terraria`), the server reads its
-console from a pipe so the app can send `playing`, `kick` and `ban`. In its compose file:
+**Terraria** (tModLoader, folder `terraria`): the app sends commands through a pipe. In its compose file:
 
 ```yaml
     entrypoint: ["bash", "-c"]
@@ -121,19 +142,19 @@ console from a pipe so the app can send `playing`, `kick` and `ban`. In its comp
     tty: true
     stdin_open: true
 ```
+</details>
 
-## Build from source
+<details>
+<summary>Build it yourself</summary>
 
 Needs Node.js, Rust and the Tauri build tools (`webkit2gtk-4.1`).
 
 ```bash
-./run.sh               # dev mode with live reload
-./install.sh           # release build + app launcher entry (./install.sh --remove to uninstall)
-./make-installer.sh    # AppImage + .deb into installers/
-docker build -t homelab-manager .   # the web version
-npm run dev            # UI only in a browser at http://127.0.0.1:1420, with sample data
+./run.sh                              # try it with live reload
+./install.sh                          # build and add to your app menu (--remove to uninstall)
+./make-installer.sh                   # .AppImage and .deb into installers/
+docker build -t homelab-manager .     # the web version
+npm run dev                           # just the pages, in a browser, with sample data
 cd src-tauri && cargo test
 ```
-
-Optional: list old folders you'd like offered for deletion on the Disk page in
-`~/.config/homelab-manager/leftovers.txt`, one per line as `path<TAB>description`.
+</details>

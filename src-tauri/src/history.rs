@@ -448,7 +448,7 @@ fn strip_ansi(s: &str) -> String {
 mod tests {
     #[test]
     fn strips_colour_codes() {
-        assert_eq!(super::strip_ansi("\x1b[39;49mERYK"), "ERYK");
+        assert_eq!(super::strip_ansi("\x1b[39;49mSteve"), "Steve");
         assert_eq!(super::strip_ansi("Steve"), "Steve");
     }
 
