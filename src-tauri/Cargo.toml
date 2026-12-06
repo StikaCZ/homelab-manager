@@ -1,6 +1,6 @@
 [package]
 name = "homelab-manager"
-version = "0.7.3"
+version = "0.7.4"
 description = "Easy homelab manager"
 edition = "2021"
 # Two programs live here (the desktop app and the web version); `cargo run` / `tauri dev` start the app.
