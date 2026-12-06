@@ -324,6 +324,8 @@ export interface AppSettings {
   color: string;
   welcomed: boolean;
   theme: string;
+  /** Look, server cards and dashboard (see ui.ts); null until first saved. */
+  ui?: unknown;
 }
 
 export interface ServerProbe {
@@ -425,10 +427,43 @@ export interface StatusConfig {
   servers: StatusServer[];
   icon?: string;
   color?: string;
+  /** dark | light | midnight | auto */
+  theme?: string;
+  /** plain | glow | gradient | stripes */
+  background?: string;
+  /** list | grid */
+  layout?: string;
+  /** Shown at the top of the page. */
+  message?: string;
 }
 
 export interface StatusInfo {
   enabled: boolean;
   config: StatusConfig | null;
   url: string;
+}
+
+/** A compose stack outside /opt/homelab that could be moved in. */
+export interface AdoptCandidate {
+  project: string;
+  dir: string;
+  file: string;
+  running: number;
+  containers: string[];
+  /** Why it can't be moved in (empty = it can). */
+  problems: string[];
+  needsSudo: boolean;
+  /** When needsSudo: the command to run on the server yourself. */
+  sudoCommand: string | null;
+}
+
+/** Web version: is there a newer release, and can it update itself? */
+export interface WebUpdateInfo {
+  current: string;
+  latest: string | null;
+  newer: boolean;
+  /** The server it manages is the one running it, so "Update now" works. */
+  canUpdate: boolean;
+  composeDir: string | null;
+  releaseUrl: string;
 }

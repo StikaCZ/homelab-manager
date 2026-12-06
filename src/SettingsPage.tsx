@@ -1,10 +1,15 @@
 import { useEffect, useState } from "react";
+import { Film, ImagePlus, X } from "lucide-react";
 import { api, errorText, inWeb, LOGGED_OUT } from "./api";
-import type { AppSettings, AppUpdateInfo, ServerProbe } from "./types";
-import { BrandMark, COLORS, DEFAULT_NAME, ICONS, ThemePicker, applyColor, applyTheme } from "./brand";
+import type { AppSettings, AppUpdateInfo, ServerProbe, WebUpdateInfo } from "./types";
+import { BrandMark, COLORS, DEFAULT_NAME, ICONS, ThemePicker, applyColor, applyTheme, colorHex } from "./brand";
+import { applyLook, type Corners, type Look, type TextSize, type UiPrefs } from "./ui";
+import { LiveBackground } from "./LiveBackground";
+import { FONTS } from "./fonts";
+import { LIVE, addWallpaper, listWallpapers, removeWallpaper, type WallpaperInfo } from "./wallpapers";
 
 /** Settings page: how to reach the server, and its addresses. */
-export function SettingsPage({ onSaved, onRunSetup, onBrand }: { onSaved: (s: AppSettings) => void; onRunSetup: () => void; onBrand: (b: { name: string; icon: string; color: string; theme: string }) => void }) {
+export function SettingsPage({ onSaved, onRunSetup, onBrand, ui, onUi }: { onSaved: (s: AppSettings) => void; onRunSetup: () => void; onBrand: (b: { name: string; icon: string; color: string; theme: string }) => void; ui: UiPrefs; onUi: (u: UiPrefs) => void }) {
   const [s, setS] = useState<AppSettings | null>(null);
   const [draft, setDraft] = useState({ sshHost: "", lanIp: "", tailscaleIp: "" });
   const [probe, setProbe] = useState<ServerProbe | null>(null);
@@ -60,6 +65,7 @@ export function SettingsPage({ onSaved, onRunSetup, onBrand }: { onSaved: (s: Ap
 
       {inWeb ? <WebUpdateCard /> : <AppUpdateCard />}
       <BrandCard initial={{ name: s.name, icon: s.icon, color: s.color, theme: s.theme }} onSaved={(b) => { setS({ ...s, ...b }); onBrand(b); }} />
+      <LookCard look={ui.look} onChange={(look) => onUi({ ...ui, look })} />
 
       <section className="nightly page-card">
         <div className="nightly-head"><strong>Server connection</strong></div>
@@ -135,28 +141,84 @@ export function SettingsPage({ onSaved, onRunSetup, onBrand }: { onSaved: (s: Ap
   );
 }
 
-/** Web version: updating is a Docker pull; plus a way to log out. */
+/** Web version: update to the newest release in one click (or the command to do it by hand); log out. */
 function WebUpdateCard() {
+  const [info, setInfo] = useState<WebUpdateInfo | null>(null);
+  const [state, setState] = useState<"idle" | "updating" | "error">("idle");
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.webUpdateInfo().then(setInfo).catch((e) => setError(errorText(e)));
+  }, []);
+
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
     window.dispatchEvent(new Event(LOGGED_OUT));
   }
+
+  async function update() {
+    if (!info) return;
+    setState("updating");
+    setError(null);
+    try {
+      await api.webUpdateRun();
+      await waitForNewVersion(info.current);
+      location.reload();
+    } catch (e) {
+      setError(errorText(e));
+      setState("error");
+    }
+  }
+
+  const head = info?.newer ? `version ${info.latest} is out` : info ? `version ${info.current} · up to date` : "running in Docker";
   return (
-    <section className="nightly page-card">
+    <section className={`nightly page-card ${info?.newer ? "on" : ""}`}>
       <div className="nightly-head">
-        <strong>Web version</strong> <span className="subtle">running in Docker</span>
+        <strong>Homelab Manager</strong> <span className="subtle">{head}</span>
       </div>
       <div className="nightly-body">
-        <p className="small subtle">
-          To update, run this on the server, in the folder with the app's <code>compose.yaml</code>:
-        </p>
-        <pre className="update-log">docker compose pull && docker compose up -d</pre>
+        {error && <pre className="logs-error update-log">{error}</pre>}
+        {info?.newer && (
+          <p className="small subtle">
+            You have {info.current}.{" "}
+            <button className="link-btn" onClick={() => api.openUrl(info.releaseUrl)}>What's new ↗</button>
+          </p>
+        )}
+        {info && !info.canUpdate && (
+          <>
+            <p className="small subtle">To update, run this on the computer running the app, in the folder with its <code>compose.yaml</code>:</p>
+            <pre className="update-log">docker compose pull && docker compose up -d</pre>
+          </>
+        )}
         <div className="settings-actions">
+          {info?.canUpdate && (
+            <button className={`btn ${info.newer ? "play" : "ghost"}`} disabled={state === "updating"} onClick={update}>
+              {state === "updating" ? <><span className="spinner" /> Updating… the page comes back by itself</> : info.newer ? `Update to ${info.latest}` : "Update anyway"}
+            </button>
+          )}
           <button className="btn ghost" onClick={logout}>Log out</button>
         </div>
       </div>
     </section>
   );
+}
+
+/** After an update the app restarts: wait until it answers again (up to 5 minutes). */
+async function waitForNewVersion(old: string) {
+  const start = Date.now();
+  let wentAway = false;
+  while (Date.now() - start < 5 * 60_000) {
+    await new Promise((r) => setTimeout(r, 3000));
+    try {
+      const r = await fetch("/api/auth", { credentials: "same-origin", cache: "no-store" });
+      const v = (await r.json()).version as string | undefined;
+      if (v && v !== old) return;
+      if (wentAway && r.ok) return; // restarted (same version if nothing newer was published)
+    } catch {
+      wentAway = true;
+    }
+  }
+  throw "The update is taking long. Reload the page in a minute; if it's still the old version, run docker compose pull && docker compose up -d on the server.";
 }
 
 /** Rebuild the app from its project folder and update the launcher's copy. */
@@ -268,6 +330,10 @@ function BrandCard({ initial, onSaved }: { initial: Brand; onSaved: (b: Brand) =
           {Object.entries(COLORS).map(([k, c]) => (
             <button key={k} className={`color-pick ${color === k ? "active" : ""}`} style={{ background: c }} onClick={() => { setColor(k); applyColor(k); }} title={k} aria-label={k} />
           ))}
+          <label className={`color-custom ${color.startsWith("#") ? "active" : ""}`} title="Any colour" style={color.startsWith("#") ? { background: color } : undefined}>
+            {!color.startsWith("#") && <span aria-hidden>+</span>}
+            <input type="color" aria-label="Pick any colour" value={colorHex(color)} onChange={(e) => { setColor(e.target.value); applyColor(e.target.value); }} />
+          </label>
         </div>
         <h4 className="nightly-sub">Design</h4>
         <ThemePicker value={theme} color={color} onPick={(k) => { setTheme(k); applyTheme(k); }} />
@@ -275,6 +341,165 @@ function BrandCard({ initial, onSaved }: { initial: Brand; onSaved: (b: Brand) =
           <button className="btn play" disabled={busy || !dirty} onClick={save}>{busy ? <span className="spinner" /> : "Save"}</button>
           <button className="btn ghost" onClick={async () => { await api.welcomeReset(); location.reload(); }}>Show the welcome tour again</button>
           {msg && <span className="small subtle">{msg}</span>}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+type Pattern = "none" | "glow" | "aurora" | "grid" | "dots";
+const PATTERNS: { key: Pattern; name: string; css: string }[] = [
+  { key: "none", name: "Plain", css: "var(--bg-2)" },
+  { key: "glow", name: "Glow", css: "radial-gradient(60px 30px at 70% 0, var(--accent), transparent), var(--bg-2)" },
+  { key: "aurora", name: "Aurora", css: "radial-gradient(40px 26px at 15% 0, var(--accent), transparent), radial-gradient(40px 26px at 90% 20%, #2ec4b6, transparent), var(--bg-2)" },
+  { key: "grid", name: "Grid", css: "linear-gradient(var(--border-strong) 1px, transparent 1px) 0 0 / 8px 8px, linear-gradient(90deg, var(--border-strong) 1px, transparent 1px) 0 0 / 8px 8px, var(--bg-2)" },
+  { key: "dots", name: "Dots", css: "radial-gradient(var(--border-strong) 1px, transparent 1.5px) 0 0 / 7px 7px, var(--bg-2)" },
+];
+
+/** Settings → Look: background (patterns, wallpapers, live), colour matching, text size, corners, compact. Applies straight away. */
+function LookCard({ look, onChange }: { look: Look; onChange: (l: Look) => void }) {
+  const [tab, setTab] = useState<"patterns" | "wallpapers" | "live">(look.background === "wallpaper" ? "wallpapers" : look.background === "live" ? "live" : "patterns");
+  const [walls, setWalls] = useState<WallpaperInfo[] | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [wallError, setWallError] = useState<string | null>(null);
+  useEffect(() => {
+    listWallpapers().then(setWalls).catch((e) => { setWalls([]); setWallError(errorText(e)); });
+  }, []);
+  const set = (p: Partial<Look>) => {
+    const next = { ...look, ...p };
+    applyLook(next);
+    onChange(next);
+  };
+  const chips = <T extends string>(value: T, options: [T, string][], pick: (v: T) => void) => (
+    <div className="look-options">
+      {options.map(([k, label]) => (
+        <button key={k} className={`chip-btn ${value === k ? "active" : ""}`} onClick={() => pick(k)}>{label}</button>
+      ))}
+    </div>
+  );
+  const isWall = (id: string) => look.background === "wallpaper" && look.wallpaper === id;
+
+  async function add(file: File | undefined) {
+    if (!file) return;
+    setWallError(null);
+    setAdding(true);
+    try {
+      const w = await addWallpaper(file);
+      setWalls((list) => [w, ...(list ?? [])]);
+      set({ background: "wallpaper", wallpaper: w.id });
+    } catch (e) {
+      setWallError(errorText(e));
+    } finally {
+      setAdding(false);
+    }
+  }
+  async function remove(w: WallpaperInfo) {
+    await removeWallpaper(w.id).catch(() => {});
+    setWalls((list) => (list ?? []).filter((x) => x.id !== w.id));
+    if (isWall(w.id)) set({ background: "none", wallpaper: "" });
+  }
+
+  return (
+    <section className="nightly page-card">
+      <div className="nightly-head"><strong>Look</strong> <span className="subtle">changes show straight away</span></div>
+      <div className="nightly-body">
+        <h4 className="nightly-sub">Background</h4>
+        <div className="look-tabs">
+          {chips(tab, [["patterns", "Patterns"], ["wallpapers", "Wallpapers"], ["live", "Live"]], setTab)}
+        </div>
+
+        {tab === "patterns" && (
+          <div className="look-options">
+            {PATTERNS.map((b) => (
+              <button key={b.key} className={`look-swatch ${look.background === b.key ? "active" : ""}`} style={{ background: b.css }} title={b.name} aria-label={b.name}
+                onClick={() => set({ background: b.key })} />
+            ))}
+          </div>
+        )}
+
+        {tab === "wallpapers" && (
+          <>
+            <div className="wall-grid">
+              <label className={`wall-pick add-wall ${adding ? "busy" : ""}`}>
+                <span className="thumb">{adding ? <span className="spinner" /> : <ImagePlus size={24} />}</span>
+                {adding ? "Adding…" : "Add wallpaper"}
+                <input type="file" accept="image/*,video/*" hidden disabled={adding} onChange={(e) => { add(e.target.files?.[0]); e.target.value = ""; }} />
+              </label>
+              {(walls ?? []).map((w) => (
+                <div key={w.id} className={`wall-pick ${isWall(w.id) ? "active" : ""}`}>
+                  <button className="thumb" style={{ backgroundImage: `url("${w.thumb}")` }} onClick={() => set({ background: "wallpaper", wallpaper: w.id })} aria-label={`Use ${w.name}`}>
+                    {w.kind === "video" && <span className="live-dot"><Film size={9} /> VIDEO</span>}
+                  </button>
+                  <span className="wall-name">
+                    <span className="ellipsis" title={w.name}>{w.name}</span>
+                    <button className="wall-remove" onClick={() => remove(w)} title="Remove this wallpaper" aria-label={`Remove ${w.name}`}><X size={12} /></button>
+                  </span>
+                </div>
+              ))}
+            </div>
+            {wallError && <p className="small fail-text">{wallError}</p>}
+            <p className="small subtle">
+              A picture or a video (MP4 or WebM; it plays muted, on a loop). Kept on this {inWeb ? "browser" : "PC"} only.
+            </p>
+          </>
+        )}
+
+        {tab === "live" && (
+          <>
+            <div className="wall-grid">
+              {LIVE.map((l) => (
+                <button key={l.id} className={`wall-pick ${look.background === "live" && look.live === l.id ? "active" : ""}`} onClick={() => set({ background: "live", live: l.id })}>
+                  <span className="thumb">
+                    <LiveBackground kind={l.id} accent={look.matchColor ? l.color : getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()} preview />
+                    <span className="live-dot">LIVE</span>
+                  </span>
+                  {l.name}
+                </button>
+              ))}
+            </div>
+            <p className="small subtle">Moving backgrounds use a little CPU. They pause when the window is hidden, and stay still if your system has "reduce motion" on.</p>
+          </>
+        )}
+
+        {(look.background === "wallpaper" || look.background === "live") && (
+          <label className="setting">
+            <span className="setting-label">Match the background</span>
+            <span className="switch">
+              <input type="checkbox" checked={look.matchColor} onChange={() => set({ matchColor: !look.matchColor })} />
+              <span className="slider" />
+              <span className="switch-label" style={{ width: "auto" }}>{look.matchColor ? "Panels, buttons and highlights take on the background's colour" : "Off: your design's own colours"}</span>
+            </span>
+          </label>
+        )}
+
+        <div className="settings-grid">
+          <div className="setting">
+            <span className="setting-label">Text size</span>
+            {chips<TextSize>(look.textSize, [["small", "Small"], ["normal", "Normal"], ["large", "Large"]], (v) => set({ textSize: v }))}
+          </div>
+          <div className="setting font-setting">
+            <span className="setting-label">Font</span>
+            <div className="font-grid">
+              {FONTS.map((f) => (
+                <button key={f.key} className={`font-pick ${look.font === f.key ? "active" : ""}`} style={{ fontFamily: f.family }} onClick={() => set({ font: f.key })}>
+                  <span className="font-sample">Aa</span>
+                  {f.name}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="setting">
+            <span className="setting-label">Corners</span>
+            {chips<Corners>(look.corners, [["sharp", "Sharp"], ["normal", "Normal"], ["round", "Round"]], (v) => set({ corners: v }))}
+          </div>
+          <label className="setting">
+            <span className="setting-label">Compact</span>
+            <span className="switch">
+              <input type="checkbox" checked={look.compact} onChange={() => set({ compact: !look.compact })} />
+              <span className="slider" />
+              <span className="switch-label" style={{ width: "auto" }}>{look.compact ? "Smaller cards, more on screen" : "Off"}</span>
+            </span>
+          </label>
         </div>
       </div>
     </section>

@@ -5,7 +5,9 @@ import type { Service, StatusConfig, StatusInfo, StatusServer } from "./types";
 
 /** Status page settings: which servers to show players, and turning it on/off. */
 export function StatusPageSettings({ services, onOpenUrl, brand }: { services: Service[]; onOpenUrl: (u: string) => void; brand: { name: string; icon: string; color: string } }) {
-  const games = services.filter((s) => hasJoinInfo(s.id));
+  // Game servers by default; any other server (Jellyfin, a website…) can be listed too.
+  const joinable = services.filter((s) => hasJoinInfo(s.id));
+  const games = [...joinable, ...services.filter((s) => !hasJoinInfo(s.id) && s.id !== "status")];
   const [info, setInfo] = useState<StatusInfo | null>(null);
   const [cfg, setCfg] = useState<StatusConfig | null>(null);
   const [busy, setBusy] = useState(false);
@@ -20,7 +22,7 @@ export function StatusPageSettings({ services, onOpenUrl, brand }: { services: S
         i.config ?? {
           title: brand.name || "Our game servers",
           showNames: false,
-          servers: games.map((g) => ({ id: g.id, name: g.name, ...(joinDefaults(g.id) ?? { address: "", how: "" }) })),
+          servers: joinable.map((g) => ({ id: g.id, name: g.name, ...(joinDefaults(g.id) ?? { address: "", how: "" }) })),
         },
       );
     }).catch((e) => setError(errorText(e)));
@@ -37,6 +39,13 @@ export function StatusPageSettings({ services, onOpenUrl, brand }: { services: S
       setCfg({ ...cfg, servers: [...cfg.servers, { id, name: g.name, ...(joinDefaults(id) ?? { address: "", how: "" }) }] });
     }
   };
+  const chips = (value: string, options: [string, string][], pick: (v: string) => void) => (
+    <div className="look-options">
+      {options.map(([k, label]) => (
+        <button key={k} className={`chip-btn ${value === k ? "active" : ""}`} onClick={() => pick(k)}>{label}</button>
+      ))}
+    </div>
+  );
   const patch = (id: string, p: Partial<StatusServer>) => setCfg({ ...cfg, servers: cfg.servers.map((s) => (s.id === id ? { ...s, ...p } : s)) });
 
   async function save(enabled: boolean) {
@@ -95,8 +104,28 @@ export function StatusPageSettings({ services, onOpenUrl, brand }: { services: S
             </label>
           </div>
 
+          <h4 className="nightly-sub">Look</h4>
+          <div className="settings-grid">
+            <div className="setting">
+              <span className="setting-label">Colours</span>
+              {chips(cfg.theme ?? "dark", [["dark", "Dark"], ["light", "Light"], ["midnight", "Midnight"], ["auto", "Match their device"]], (v) => setCfg({ ...cfg, theme: v }))}
+            </div>
+            <div className="setting">
+              <span className="setting-label">Background <span className="subtle">(in your accent colour)</span></span>
+              {chips(cfg.background ?? "glow", [["glow", "Glow"], ["gradient", "Gradient"], ["stripes", "Stripes"], ["plain", "Plain"]], (v) => setCfg({ ...cfg, background: v }))}
+            </div>
+            <div className="setting">
+              <span className="setting-label">Layout</span>
+              {chips(cfg.layout ?? "list", [["list", "List"], ["grid", "Grid"]], (v) => setCfg({ ...cfg, layout: v }))}
+            </div>
+            <label className="setting">
+              <span className="setting-label">Message at the top <span className="subtle">(optional)</span></span>
+              <input className="search" maxLength={200} value={cfg.message ?? ""} placeholder="e.g. New Terraria world on Friday!" onChange={(e) => setCfg({ ...cfg, message: e.target.value })} />
+            </label>
+          </div>
+
           <h4 className="nightly-sub">Servers on the page</h4>
-          {games.length === 0 && <p className="small subtle">No game servers yet.</p>}
+          {games.length === 0 && <p className="small subtle">No servers yet.</p>}
           <ul className="status-servers">
             {games.map((g) => {
               const s = cfg.servers.find((x) => x.id === g.id);

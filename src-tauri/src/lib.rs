@@ -1,5 +1,6 @@
 // Shared by both versions: the desktop app (feature "desktop") and the web
 // version in Docker (feature "web", see web.rs and bin/web.rs).
+mod adopt;
 mod alerts;
 mod appupdate;
 mod autoupdate;
@@ -114,12 +115,15 @@ pub fn run() {
             catalog::catalog_add,
             catalog::catalog_add_custom,
             catalog::catalog_remove,
+            adopt::adopt_scan,
+            adopt::adopt_run,
             offsite::offsite_status,
             offsite::offsite_set,
             offsite::offsite_copy,
             settings::settings_get,
             settings::settings_set,
             settings::brand_set,
+            settings::ui_set,
             settings::welcome_reset,
             settings::settings_probe,
             setup::setup_key,

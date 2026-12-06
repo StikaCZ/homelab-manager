@@ -13,7 +13,7 @@ itself). No account, no cloud: everything stays between your PC and your server.
 - **Add a server in a minute:** a catalog of games (Valheim, Palworld, Satisfactory,
   Project Zomboid, Enshrouded, V Rising, Core Keeper, 7 Days to Die, CS2, Minecraft
   Paper/Bedrock/Modrinth modpacks…) and apps (Vaultwarden, Immich, Nextcloud,
-  AdGuard Home, Home Assistant, Navidrome…). You can also paste your own compose file.
+  Pi-hole, AdGuard Home, Home Assistant, Paperless-ngx, Gitea, Navidrome, Homepage, VS Code…). You can also paste your own compose file.
 - **Players:** who's online, kick/ban/whitelist, play history with playtime, IP bans,
   join notifications to your phone or Discord.
 - **Friends can join:** each game shows how to join at home, over Tailscale, or from
@@ -69,7 +69,7 @@ volumes:
    shows **on the server** (it adds the key to `~/.ssh/authorized_keys`).
 3. Enter the server as `user@address` (its home network address, not `localhost`).
 
-Update with `docker compose pull && docker compose up -d`. Keep port 8080 to your home
+When a new version is released, the web version says so in its sidebar: **Settings → Update** pulls it and restarts by itself (or run `docker compose pull && docker compose up -d`). Keep port 8080 to your home
 network or Tailscale; don't make it public. Not in the web version yet: dragging films
 onto the app (use Jellyfin's own upload or a shared folder) and the "Update the app" button.
 
@@ -88,6 +88,11 @@ The app never asks for or stores your server password. Things that need `sudo` a
 as a command for you to run yourself.
 
 ## Servers you already have
+
+Already running servers with Docker Compose elsewhere (Dockge's `/opt/stacks`, Portainer,
+a folder in your home)? **Add server → Servers you already have** finds them and moves each
+into `/opt/homelab/<name>/` with its data: it's stopped for a few seconds, moved, and started
+again. Folders owned by root get a one-line `sudo` command to run instead.
 
 A stack appears when its containers were started by `docker compose` from
 `/opt/homelab/<name>/compose.yaml`. Optional labels on a service:

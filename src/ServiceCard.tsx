@@ -29,6 +29,21 @@ export const ART: Record<string, Art> = {
   palworld: { icon: "🦊", from: "#14324a", to: "#3fa7d6", banner: `${STEAM}/1623730/header.jpg`, logo: `${STEAM}/1623730/capsule_sm_120.jpg` },
   factorio: { icon: "⚙️", from: "#3a2a1a", to: "#c97b2a", banner: `${STEAM}/427520/header.jpg`, logo: `${STEAM}/427520/capsule_sm_120.jpg` },
   paper: { icon: "📄", from: "#2b3a4a", to: "#6d8fb3", logo: `${ICONS}/minecraft.png` },
+  pihole: { icon: "🛡️", from: "#3a0d14", to: "#f60d1a", logo: `${ICONS}/pi-hole.png` },
+  filebrowser: { icon: "📁", from: "#0d2a3a", to: "#40a6e0", logo: `${ICONS}/filebrowser.png` },
+  gitea: { icon: "🍵", from: "#1f3a1a", to: "#609926", logo: `${ICONS}/gitea.png` },
+  actual: { icon: "💷", from: "#2a1a4a", to: "#8719e0", logo: `${ICONS}/actual-budget.png` },
+  linkding: { icon: "🔖", from: "#1a2a3a", to: "#5ba3e6", logo: `${ICONS}/linkding.png` },
+  memos: { icon: "📝", from: "#2a2a2a", to: "#9a9a9a", logo: `${ICONS}/memos.png` },
+  ntfy: { icon: "🔔", from: "#0d3a32", to: "#33b5a5", logo: `${ICONS}/ntfy.png` },
+  excalidraw: { icon: "✏️", from: "#2a2448", to: "#6965db", logo: `${ICONS}/excalidraw.png` },
+  homebox: { icon: "📦", from: "#3a2a12", to: "#e0a030", logo: `${ICONS}/homebox.png` },
+  "code-server": { icon: "💻", from: "#0d2440", to: "#007acc", logo: `${ICONS}/code-server.png` },
+  openspeedtest: { icon: "⚡", from: "#0d2a3a", to: "#1fb6ff", logo: `${ICONS}/openspeedtest.png` },
+  changedetection: { icon: "👀", from: "#2a1a3a", to: "#9d58d6", logo: `${ICONS}/changedetection.png` },
+  dokuwiki: { icon: "📚", from: "#3a2a14", to: "#c9902e", logo: `${ICONS}/dokuwiki.png` },
+  grocy: { icon: "🥕", from: "#1a3a1a", to: "#4caf50", logo: `${ICONS}/grocy.png` },
+  paperless: { icon: "📄", from: "#123a24", to: "#17a34a", logo: `${ICONS}/paperless-ngx.png` },
   homepage: { icon: "🧭", from: "#1a2440", to: "#4f7cff", logo: `${ICONS}/homepage.png` },
   "uptime-kuma": { icon: "📈", from: "#123a2a", to: "#5cdd8b", logo: `${ICONS}/uptime-kuma.png` },
   homeassistant: { icon: "🏠", from: "#0d3a5c", to: "#41bdf5", logo: `${ICONS}/home-assistant.png` },
@@ -87,10 +102,12 @@ interface Props {
   onOpen: () => void;
   /** Open the server's panel (players, mods, logs, versions, backups). */
   onManage: () => void;
+  /** Your own emoji instead of the picture (Customise). */
+  icon?: string;
 }
 
 /** A server at a glance: status, usage and one main button. Click it for everything else. */
-export function ServiceCard({ service: s, busy, usage, disabled, onAction, onOpen, onManage }: Props) {
+export function ServiceCard({ service: s, busy, usage, disabled, onAction, onOpen, onManage, icon }: Props) {
   const art = ART[s.id] ?? DEFAULT_ART;
   const isUp = s.state === "running" || s.state === "partial" || s.state === "restarting";
   const [confirmStop, setConfirmStop] = useState(false);
@@ -113,8 +130,10 @@ export function ServiceCard({ service: s, busy, usage, disabled, onAction, onOpe
       tabIndex={0}
       aria-label={`${s.name}: ${STATE_LABEL[s.state] ?? s.state}. Open details`}
     >
-      <div className={`art ${art.banner ? "has-banner" : ""}`} style={{ background: `linear-gradient(135deg, ${art.from}, ${art.to})` }}>
-        {art.banner ? (
+      <div className={`art ${art.banner && !icon ? "has-banner" : ""}`} style={{ background: `linear-gradient(135deg, ${art.from}, ${art.to})` }}>
+        {icon ? (
+          <span className="art-logo emoji custom-emoji" aria-hidden>{icon}</span>
+        ) : art.banner ? (
           <ArtImage src={art.banner} fallback={art.icon} className="art-banner" />
         ) : (
           <ArtImage src={art.logo} fallback={art.icon} className="art-logo" />

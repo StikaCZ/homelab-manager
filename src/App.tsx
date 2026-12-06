@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Archive, Bell, Clock, HardDrive, Megaphone, Plus, RefreshCw, Server, Settings as SettingsIcon, ShieldCheck } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, Fragment } from "react";
+import { ArrowUpCircle, Archive, Bell, Clock, HardDrive, Megaphone, Paintbrush, Plus, RefreshCw, Server, Settings as SettingsIcon, ShieldCheck } from "lucide-react";
 import { api, errorText, inTauri, inWeb } from "./api";
 import { HostStatsBar } from "./HostStatsBar";
 import { NightlyBar } from "./NightlyBar";
@@ -20,7 +20,11 @@ import { WeeklySummaryCard } from "./WeeklySummaryCard";
 import { AutoUpdateCard } from "./AutoUpdateCard";
 import { JoinNotifyCard } from "./JoinNotifyCard";
 import { JellyfinStrip } from "./JellyfinStrip";
-import { BrandMark, applyColor, applyTheme } from "./brand";
+import { BrandMark, applyColor, applyTheme, colorHex } from "./brand";
+import { CustomiseDialog } from "./CustomiseDialog";
+import { applyLook, applyTint, arrange, readUi, showWallpaper, type UiPrefs } from "./ui";
+import { LiveBackground, VideoBackground } from "./LiveBackground";
+import { LIVE, openWallpaper } from "./wallpapers";
 import { Welcome } from "./Welcome";
 import { HealthStrip } from "./HealthStrip";
 import { ServicePanel, type PanelTab } from "./ServicePanel";
@@ -138,10 +142,54 @@ export default function App() {
   useEffect(() => {
     loadCfg();
   }, [loadCfg]);
+  // Look, server cards and dashboard layout (Settings → Look, Servers → Customise).
+  const ui = readUi(cfg?.ui);
+  const [customising, setCustomising] = useState(false);
+  const [showHidden, setShowHidden] = useState(false);
+  const saveUi = (next: UiPrefs) => {
+    setCfg((c) => (c ? { ...c, ui: next } : c));
+    api.uiSet(next).catch((e) => setToast({ text: `Couldn't save: ${errorText(e)}`, ok: false }));
+  };
+  useEffect(() => {
+    applyLook(readUi(cfg?.ui).look);
+  }, [cfg?.ui]);
+
+  // Your wallpaper (a picture or video you added), loaded from this PC's storage.
+  const [wall, setWall] = useState<{ url: string; kind: "image" | "video"; color: string | null } | null>(null);
+  useEffect(() => {
+    const look = readUi(cfg?.ui).look;
+    if (look.background !== "wallpaper") {
+      setWall(null);
+      return;
+    }
+    let cancelled = false;
+    const show = (w: typeof wall) => {
+      if (cancelled) return;
+      setWall(w);
+      showWallpaper(w);
+    };
+    if (!look.wallpaper) show(null);
+    else openWallpaper(look.wallpaper).then(show).catch(() => show(null));
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ui.look.background, ui.look.wallpaper]);
+
+  // Colours: your design and accent, or (Look → Match the background) a hue of the
+  // background on the panels, buttons and highlights.
+  const bgColor = ui.look.background === "live" ? LIVE.find((l) => l.id === ui.look.live)?.color ?? null : ui.look.background === "wallpaper" ? wall?.color ?? null : null;
+  const tint = ui.look.matchColor ? bgColor : null;
+  const accent = tint ?? colorHex(cfg?.color);
+  useEffect(() => {
+    if (cfg) applyTheme(cfg.theme);
+    applyColor(accent);
+    applyTint(tint);
+  }, [accent, tint, cfg?.theme]);
+
   // Your homelab's name and colour: window title + accent colour everywhere.
   useEffect(() => {
     if (!cfg) return;
-    applyColor(cfg.color);
     applyTheme(cfg.theme);
     api.setWindowTitle(cfg.name || "Homelab").catch(() => {});
   }, [cfg?.name, cfg?.color, cfg?.theme]);
@@ -156,6 +204,13 @@ export default function App() {
       setWizard(true);
     }
   }, [cfg, conn.kind]);
+
+  // Web version: tell you in the sidebar when a newer release is out.
+  const [webUpdate, setWebUpdate] = useState<string | null>(null);
+  useEffect(() => {
+    if (!inWeb || !connected) return;
+    api.webUpdateInfo().then((i) => setWebUpdate(i.newer ? i.latest : null)).catch(() => {});
+  }, [connected]);
 
   // Status dots for the sidebar (Backups / Alerts).
   useEffect(() => {
@@ -331,6 +386,70 @@ export default function App() {
     );
   }
 
+  /** The server cards, in your order and groups (Servers → Customise). */
+  function renderServerCards() {
+    if (services === null && !disconnected) return <div className="grid">{[0, 1, 2].map((i) => <div key={i} className="card skeleton" />)}</div>;
+    if (!services) return null;
+    if (services.length === 0)
+      return (
+        <div className="empty">
+          <h2>No servers yet</h2>
+          <p>Stacks in <code>/opt/homelab/&lt;name&gt;/compose.yaml</code> on the server show up here.</p>
+        </div>
+      );
+    const { groups, hidden } = arrange(services, ui.cards);
+    const named = groups.some((g) => g.name);
+    const card = (s: Service) => (
+      <ServiceCard
+        key={s.id}
+        service={ui.cards.names[s.id] ? { ...s, name: ui.cards.names[s.id] } : s}
+        icon={ui.cards.icons[s.id]}
+        busy={busy[s.id]}
+        usage={usageFor(s, stats)}
+        disabled={disconnected}
+        onAction={(a) => act(s.id, a)}
+        onOpen={() => s.url && api.openUrl(s.url)}
+        onManage={() => openPanel(s.id, "overview")}
+      />
+    );
+    return (
+      <>
+        {groups.map((g, gi) => (
+          <div key={g.name || "_other"} className="card-group">
+            {named && <h3 className="section-title">{g.name || "Other"}</h3>}
+            <div className="grid">
+              {g.items.map(card)}
+              {gi === groups.length - 1 && (
+                <button className="card add-card" onClick={() => setAdding(true)} disabled={disconnected}>
+                  <Plus size={26} className="add-plus-icon" />
+                  <strong>Add a server</strong>
+                  <span className="subtle small">Games and apps, set up for you</span>
+                </button>
+              )}
+            </div>
+          </div>
+        ))}
+        {groups.length === 0 && (
+          <div className="grid">
+            <button className="card add-card" onClick={() => setAdding(true)} disabled={disconnected}>
+              <Plus size={26} className="add-plus-icon" />
+              <strong>Add a server</strong>
+              <span className="subtle small">Games and apps, set up for you</span>
+            </button>
+          </div>
+        )}
+        {hidden.length > 0 && (
+          <div className="hidden-cards">
+            <button className="link-btn" onClick={() => setShowHidden(!showHidden)}>
+              {showHidden ? "Hide" : "Show"} {hidden.length} hidden server{hidden.length === 1 ? "" : "s"}
+            </button>
+            {showHidden && <div className="grid">{hidden.map(card)}</div>}
+          </div>
+        )}
+      </>
+    );
+  }
+
   return (
     <div className="app">
       <aside className="sidebar">
@@ -355,12 +474,19 @@ export default function App() {
           <NavItem icon={<SettingsIcon size={16} />} label="Settings" active={page === "settings"} onClick={() => setPage("settings")} />
         </nav>
         <div className="sidebar-foot">
+          {webUpdate && (
+            <button className="update-note" onClick={() => setPage("settings")}>
+              <ArrowUpCircle size={14} /> Version {webUpdate} is out · Update
+            </button>
+          )}
           <ConnectionBadge conn={conn} />
           {!inTauri && !inWeb && <div className="preview-note">Browser preview · fake data</div>}
         </div>
       </aside>
 
       <main className="main">
+        {ui.look.background === "live" && <LiveBackground key={`${cfg?.theme ?? "midnight"}-${tint ?? ""}`} kind={ui.look.live} accent={accent} />}
+        {ui.look.background === "wallpaper" && wall?.kind === "video" && <VideoBackground src={wall.url} />}
         <header className="topbar">
           <div>
             <h1>{title}</h1>
@@ -371,6 +497,9 @@ export default function App() {
             <button className="btn ghost icon-btn" title="Refresh" aria-label="Refresh" onClick={() => (disconnected ? connect() : refresh())} disabled={conn.kind === "checking"}>
               <RefreshCw size={15} />
             </button>
+            {page === "servers" && services && services.length > 0 && (
+              <button className="btn ghost" onClick={() => setCustomising(true)} title="Order, names, icons, groups and what the page shows"><Paintbrush size={15} /> Customise</button>
+            )}
             {page === "servers" && !disconnected && services && (
               <button className="btn play" onClick={() => setAdding(true)}><Plus size={15} /> Add server</button>
             )}
@@ -389,49 +518,27 @@ export default function App() {
 
         {page === "servers" && (
           <>
-            {!disconnected && <HostStatsBar host={stats?.host ?? null} />}
-            {!disconnected && services && (
-              <HealthStrip
-                tick={updatedAt?.getTime() ?? 0}
-                knownIds={new Set(services.map((s) => s.id))}
-                onGo={setPage}
-                onLogs={(id) => openPanel(id, "logs")}
-              />
-            )}
-            {!disconnected && services?.some((s) => s.id === "jellyfin") && (
-              <JellyfinStrip tick={updatedAt?.getTime() ?? 0} onAdd={inWeb ? undefined : () => openPanel("jellyfin", "media")} onConnect={() => openPanel("jellyfin", "customise")} />
-            )}
-            {services === null && !disconnected && (
-              <div className="grid">{[0, 1, 2].map((i) => <div key={i} className="card skeleton" />)}</div>
-            )}
-            {services && services.length === 0 && (
-              <div className="empty">
-                <h2>No servers yet</h2>
-                <p>Stacks in <code>/opt/homelab/&lt;name&gt;/compose.yaml</code> on the server show up here.</p>
-              </div>
-            )}
-            {services && services.length > 0 && (
-              <div className="grid">
-                {services.map((s) => (
-                  <ServiceCard
-                    key={s.id}
-                    service={s}
-                    busy={busy[s.id]}
-                    usage={usageFor(s, stats)}
-                    disabled={disconnected}
-                    onAction={(a) => act(s.id, a)}
-                    onOpen={() => s.url && api.openUrl(s.url)}
-                    onManage={() => openPanel(s.id, "overview")}
+            {ui.dashboard.sections.filter((sec) => sec.on).map((sec) => {
+              if (sec.key === "stats") return !disconnected && <HostStatsBar key="stats" host={stats?.host ?? null} />;
+              if (sec.key === "health")
+                return !disconnected && services && (
+                  <HealthStrip
+                    key="health"
+                    tick={updatedAt?.getTime() ?? 0}
+                    knownIds={new Set(services.map((s) => s.id))}
+                    onGo={setPage}
+                    onLogs={(id) => openPanel(id, "logs")}
                   />
-                ))}
-                <button className="card add-card" onClick={() => setAdding(true)} disabled={disconnected}>
-                  <Plus size={26} className="add-plus-icon" />
-                  <strong>Add a server</strong>
-                  <span className="subtle small">Games and apps, set up for you</span>
-                </button>
-              </div>
+                );
+              if (sec.key === "jellyfin")
+                return !disconnected && services?.some((s) => s.id === "jellyfin") && (
+                  <JellyfinStrip key="jellyfin" tick={updatedAt?.getTime() ?? 0} onAdd={inWeb ? undefined : () => openPanel("jellyfin", "media")} onConnect={() => openPanel("jellyfin", "customise")} />
+                );
+              return <Fragment key="servers">{renderServerCards()}</Fragment>;
+            })}
+            {!ui.dashboard.sections.some((sec) => sec.key === "servers" && sec.on) && (
+              <p className="subtle small">Server cards are switched off. <button className="link-btn" onClick={() => setCustomising(true)}>Customise</button> to show them again.</p>
             )}
-
           </>
         )}
 
@@ -471,7 +578,7 @@ export default function App() {
           <SecurityPage services={services} sshHost={cfg?.sshHost ?? ""} lanIp={cfg?.lanIp ?? ""} onGo={setPage} onOpenPanel={(id, tab) => openPanel(id, tab)} onScore={setSecScore} />
         )}
         {page === "status" && !disconnected && services && <StatusPageSettings services={services} onOpenUrl={(u) => api.openUrl(u)} brand={{ name: cfg?.name ?? "", icon: cfg?.icon ?? "server", color: cfg?.color ?? "blue" }} />}
-        {page === "settings" && <SettingsPage onSaved={(s) => { setAddresses(s); setCfg(s); connect(); }} onRunSetup={() => setWizard(true)} onBrand={(b) => cfg && setCfg({ ...cfg, ...b })} />}
+        {page === "settings" && <SettingsPage onSaved={(s) => { setAddresses(s); setCfg(s); connect(); }} onRunSetup={() => setWizard(true)} onBrand={(b) => cfg && setCfg({ ...cfg, ...b })} ui={ui} onUi={saveUi} />}
       </main>
 
       {panelFor && services?.some((s) => s.id === panelFor) && (
@@ -504,6 +611,8 @@ export default function App() {
           }}
         />
       )}
+
+      {customising && services && <CustomiseDialog services={services} ui={ui} onSave={saveUi} onClose={() => setCustomising(false)} />}
 
       {guard && services?.some((s) => s.id === guard.id) && (
         <StartGuard

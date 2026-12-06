@@ -45,6 +45,9 @@ pub struct Settings {
     pub welcomed: bool,
     /// Design key (e.g. "midnight", "light").
     pub theme: String,
+    /// Look, server cards and dashboard layout, as the pages save them
+    /// (background, text size, card order/names/groups, sections). Kept as-is.
+    pub ui: serde_json::Value,
 }
 
 impl Default for Settings {
@@ -66,6 +69,7 @@ impl Default for Settings {
             color: "blue".into(),
             welcomed: false,
             theme: "midnight".into(),
+            ui: serde_json::Value::Null,
         }
     }
 }
@@ -122,7 +126,7 @@ pub fn brand_set(name: String, icon: String, color: String, theme: String) -> Re
         return Err("Keep the name to 32 characters or fewer.".into());
     }
     let key_ok = |k: &str| !k.is_empty() && k.len() <= 20 && k.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-    if !key_ok(&icon) || !key_ok(&color) || !key_ok(&theme) {
+    if !key_ok(&icon) || !(key_ok(&color) || is_hex_color(&color)) || !key_ok(&theme) {
         return Err("Unknown icon, colour or design.".into());
     }
     let mut s = load();
@@ -131,6 +135,25 @@ pub fn brand_set(name: String, icon: String, color: String, theme: String) -> Re
     s.color = color;
     s.theme = theme;
     s.welcomed = true;
+    save(&s)
+}
+
+/// "#4c8dff": a colour from the colour picker.
+pub fn is_hex_color(c: &str) -> bool {
+    c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit())
+}
+
+/// Save the look, server-card and dashboard choices.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub fn ui_set(ui: serde_json::Value) -> Result<(), String> {
+    if !ui.is_object() {
+        return Err("Bad layout settings.".into());
+    }
+    if ui.to_string().len() > 32_000 {
+        return Err("That's too many settings to save.".into());
+    }
+    let mut s = load();
+    s.ui = ui;
     save(&s)
 }
 
@@ -204,6 +227,9 @@ mod tests {
         assert!(is_home_ip("192.168.0.156"));
         assert!(!is_home_ip("172.17.0.1"));
         assert!(!is_home_ip("100.64.69.85"));
+        assert!(is_hex_color("#4c8dff"));
+        assert!(!is_hex_color("#4c8dfz"));
+        assert!(!is_hex_color("blue"));
         assert!(valid_host("debian"));
         assert!(valid_host("you@192.168.1.50"));
         assert!(!valid_host("-oProxyCommand=x"));

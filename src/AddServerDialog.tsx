@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "./api";
-import { FileCode } from "lucide-react";
+import { FileCode, FolderInput } from "lucide-react";
+import { AdoptForm } from "./AdoptForm";
 import { CustomComposeForm } from "./CustomComposeForm";
 import { bytes } from "./format";
 import { ART, ArtImage, DEFAULT_ART } from "./ServiceCard";
@@ -24,15 +25,16 @@ export function AddServerDialog({ services, stats, onClose, onAdded }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [custom, setCustom] = useState(false);
+  const [adopt, setAdopt] = useState(false);
 
   useEffect(() => {
     api.catalogList().then(setCatalog).catch((e) => setError(errorText(e)));
   }, []);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !busy && (picked ? setPicked(null) : custom ? setCustom(false) : onClose());
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !busy && (picked ? setPicked(null) : custom ? setCustom(false) : adopt ? setAdopt(false) : onClose());
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [busy, picked, custom, onClose]);
+  }, [busy, picked, custom, adopt, onClose]);
 
   const installed = new Set(services.map((s) => s.id));
   const free = stats ? stats.host.memTotal - stats.host.memUsed : null;
@@ -66,8 +68,8 @@ export function AddServerDialog({ services, stats, onClose, onAdded }: Props) {
     <div className="logs-backdrop center" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
       <section className="dialog add-dialog" role="dialog" aria-label="Add a server">
         <header className="add-head-row">
-          {picked || custom ? (
-            <button className="btn ghost small" onClick={() => { setPicked(null); setCustom(false); }} disabled={busy}>← All servers</button>
+          {picked || custom || adopt ? (
+            <button className="btn ghost small" onClick={() => { setPicked(null); setCustom(false); setAdopt(false); }} disabled={busy}>← All servers</button>
           ) : (
             <h2>Add a server</h2>
           )}
@@ -79,7 +81,9 @@ export function AddServerDialog({ services, stats, onClose, onAdded }: Props) {
           <CustomComposeForm taken={installed} busy={busy} setBusy={setBusy} onBack={() => setCustom(false)} onAdded={onAdded} />
         )}
 
-        {!picked && !custom && (
+        {adopt && <AdoptForm busy={busy} setBusy={setBusy} onBack={() => setAdopt(false)} onAdded={onAdded} />}
+
+        {!picked && !custom && !adopt && (
           <>
             <p className="subtle">Pick one: it's set up for you with sensible settings, and gets backups, logs, updates and alerts like the others.</p>
             <div className="catalog-tools">
@@ -120,6 +124,16 @@ export function AddServerDialog({ services, stats, onClose, onAdded }: Props) {
                     <strong>Your own compose file</strong>
                     <span className="subtle small">Something not in the list? Paste its compose file and it's managed like the rest.</span>
                     <span className="catalog-meta">Paste and go</span>
+                  </div>
+                </button>
+              )}
+              {filter === "all" && !q && (
+                <button className="catalog-item custom" onClick={() => setAdopt(true)}>
+                  <div className="catalog-art custom-art"><FolderInput size={34} /></div>
+                  <div className="catalog-body">
+                    <strong>Servers you already have</strong>
+                    <span className="subtle small">Started with Docker Compose elsewhere (Dockge, Portainer, a folder in your home)? Move them in, data and all.</span>
+                    <span className="catalog-meta">Find and import</span>
                   </div>
                 </button>
               )}

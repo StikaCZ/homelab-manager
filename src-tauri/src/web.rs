@@ -80,7 +80,7 @@ fn session_response(state: &Shared) -> Response {
 }
 
 async fn auth_status(State(state): State<Shared>, headers: HeaderMap) -> Response {
-    Json(json!({ "hasPassword": has_password(), "loggedIn": logged_in(&state, &headers) })).into_response()
+    Json(json!({ "hasPassword": has_password(), "loggedIn": logged_in(&state, &headers), "version": VERSION })).into_response()
 }
 
 #[derive(Deserialize)]
@@ -166,6 +166,90 @@ async fn upload_mod(State(state): State<Shared>, headers: HeaderMap, body: Bytes
     }
 }
 
+// ---------------------------------------------------------------- updates
+//
+// The container can't replace itself, but it can ask the server it manages
+// (over the same SSH login) to pull the new image and recreate it. That runs
+// detached on the server, so it finishes even though this container stops halfway.
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Where releases are published (HM_UPDATE_REPO overrides it for forks).
+fn update_repo() -> String {
+    std::env::var("HM_UPDATE_REPO")
+        .ok()
+        .filter(|r| r.len() < 100 && r.contains('/') && r.chars().all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c)))
+        .unwrap_or_else(|| "StikaCZ/homelab-manager".into())
+}
+
+/// "v0.7.1" -> (0, 7, 1)
+fn semver(v: &str) -> Option<(u32, u32, u32)> {
+    let mut it = v.trim().trim_start_matches('v').split(['.', '-']).map(|x| x.parse::<u32>().ok());
+    Some((it.next()??, it.next()??, it.next().flatten().unwrap_or(0)))
+}
+
+/// The newest release's tag, asked through the server (the image has no web client); cached for 3 hours.
+async fn latest_release() -> Option<String> {
+    static CACHE: Mutex<Option<(Instant, Option<String>)>> = Mutex::new(None);
+    if let Some((at, v)) = CACHE.lock().unwrap().clone() {
+        if at.elapsed() < Duration::from_secs(3 * 3600) {
+            return v;
+        }
+    }
+    let script = format!(
+        "import json, urllib.request\nr = urllib.request.urlopen(urllib.request.Request('https://api.github.com/repos/{}/releases/latest', headers={{'User-Agent': 'homelab-manager', 'Accept': 'application/vnd.github+json'}}), timeout=10)\nprint(json.load(r).get('tag_name', ''))\n",
+        update_repo()
+    );
+    let tag = crate::ssh::run_with_input("python3 -".into(), script.into_bytes())
+        .await
+        .ok()
+        .map(|o| o.trim().lines().last().unwrap_or("").to_string())
+        .filter(|t| semver(t).is_some());
+    *CACHE.lock().unwrap() = Some((Instant::now(), tag.clone()));
+    tag
+}
+
+/// This container's id (Docker sets it as the hostname).
+fn container_id() -> Option<String> {
+    let id = std::fs::read_to_string("/etc/hostname").ok()?.trim().to_string();
+    (id.len() >= 12 && id.len() <= 64 && id.chars().all(|c| c.is_ascii_hexdigit())).then_some(id)
+}
+
+/// The folder with this container's compose.yaml, on the server, if the server is the one running it.
+async fn compose_dir() -> Option<String> {
+    let id = container_id()?;
+    let out = crate::ssh::run(format!("docker inspect -f '{{{{index .Config.Labels \"com.docker.compose.project.working_dir\"}}}}' {id} 2>/dev/null")).await.ok()?;
+    let dir = out.trim().to_string();
+    (dir.starts_with('/') && dir.len() < 300 && !dir.contains("..") && dir.chars().all(|c| c.is_ascii_alphanumeric() || "/_.- ".contains(c))).then_some(dir)
+}
+
+async fn update_info() -> Result<Value, String> {
+    let latest = latest_release().await;
+    let newer = match (latest.as_deref().and_then(semver), semver(VERSION)) {
+        (Some(l), Some(c)) => l > c,
+        _ => false,
+    };
+    let dir = compose_dir().await;
+    Ok(json!({
+        "current": VERSION,
+        "latest": latest.map(|t| t.trim_start_matches('v').to_string()),
+        "newer": newer,
+        "canUpdate": dir.is_some(),
+        "composeDir": dir,
+        "releaseUrl": format!("https://github.com/{}/releases/latest", update_repo()),
+    }))
+}
+
+async fn update_run() -> Result<Value, String> {
+    let dir = compose_dir().await.ok_or("This app isn't running on the server it manages, so update it where it runs: docker compose pull && docker compose up -d")?;
+    let quoted = format!("'{}'", dir.replace('\'', "'\\''"));
+    crate::ssh::run(format!(
+        "cd {quoted} && nohup setsid sh -c 'docker compose pull -q && docker compose up -d' >/tmp/homelab-manager-update.log 2>&1 </dev/null & echo started"
+    ))
+    .await?;
+    Ok(json!({ "started": true }))
+}
+
 /// One named argument (the browser sends them camelCased, like the desktop app).
 fn arg<T: DeserializeOwned>(a: &Value, key: &str) -> Result<T, String> {
     serde_json::from_value(a.get(key).cloned().unwrap_or(Value::Null)).map_err(|e| format!("Bad value for {key}: {e}"))
@@ -185,6 +269,8 @@ fn ok<T: serde::Serialize>(v: T) -> Result<Value, String> {
 async fn dispatch(name: &str, a: Value) -> Result<Value, String> {
     match name {
         "app_update" | "app_restart" => Err("In the web version, update with: docker compose pull && docker compose up -d".into()),
+        "web_update_info" => res(update_info().await),
+        "web_update_run" => res(update_run().await),
         "alerts_status" => res(crate::alerts::alerts_status().await),
         "alerts_set" => res(crate::alerts::alerts_set(arg(&a, "enabled")?, arg(&a, "checks")?, arg(&a, "diskPct")?, arg(&a, "memPct")?, arg(&a, "discordWebhook")?, arg(&a, "announce")?).await),
         "alerts_test" => res(crate::alerts::alerts_test().await),
@@ -270,6 +356,9 @@ async fn dispatch(name: &str, a: Value) -> Result<Value, String> {
         "summary_get" => res(crate::weekly::summary_get().await),
         "summary_set" => res(crate::weekly::summary_set(arg(&a, "config")?).await),
         "summary_send_now" => res(crate::weekly::summary_send_now(arg(&a, "config")?).await),
+        "ui_set" => res(crate::settings::ui_set(arg(&a, "ui")?)),
+        "adopt_scan" => res(crate::adopt::adopt_scan().await),
+        "adopt_run" => res(crate::adopt::adopt_run(arg(&a, "project")?).await),
         _ => Err(format!("Unknown command: {name}")),
     }
 }
@@ -295,4 +384,17 @@ pub async fn serve() {
         println!("Open it in a browser to choose your password.");
     }
     axum::serve(listener, app).await.expect("Web server stopped");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions() {
+        assert_eq!(semver("v0.7.1"), Some((0, 7, 1)));
+        assert_eq!(semver("0.10"), Some((0, 10, 0)));
+        assert!(semver("v1.0.0").unwrap() > semver("0.9.9").unwrap());
+        assert_eq!(semver("latest"), None);
+    }
 }

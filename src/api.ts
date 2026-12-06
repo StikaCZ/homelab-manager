@@ -1,4 +1,5 @@
-import type { Action, AlertChecks, AlertsStatus, AppKey, BlockedIp, StatusConfig, StatusInfo, AppSettings, SetupCheck, JellyfinStatus, PlayerHistory, Backup, CatalogTemplate, DiskReport, Schedule, ServerProbe, LastCopy, OffsiteStatus, GameSettings, NewWorld, ConnectionInfo, McInfo, McMod, NightlyStatus, PlayersSnapshot, RustPlugin, Service, Stats, TmodMod, VersionInfo, WorkshopItem, AppUpdateInfo, HealthIssue, PublicStatus, MediaItem, MediaProgress, JfDashboard, JoinNotify, JoinNotifyStatus, SummaryConfig, SummaryStatus, AutoUpdateConfig, AutoUpdateStatus, SecurityReport } from "./types";
+import type { UiPrefs } from "./ui";
+import type { Action, AlertChecks, AlertsStatus, AppKey, BlockedIp, StatusConfig, StatusInfo, AppSettings, SetupCheck, JellyfinStatus, PlayerHistory, Backup, CatalogTemplate, DiskReport, Schedule, ServerProbe, LastCopy, OffsiteStatus, GameSettings, NewWorld, ConnectionInfo, McInfo, McMod, NightlyStatus, PlayersSnapshot, RustPlugin, Service, Stats, TmodMod, VersionInfo, WorkshopItem, AppUpdateInfo, HealthIssue, PublicStatus, MediaItem, MediaProgress, JfDashboard, JoinNotify, JoinNotifyStatus, SummaryConfig, SummaryStatus, AutoUpdateConfig, AutoUpdateStatus, SecurityReport, AdoptCandidate, WebUpdateInfo } from "./types";
 
 /** True inside the Tauri window; false in a plain browser (design preview). */
 export const inTauri = "__TAURI_INTERNALS__" in window;
@@ -118,6 +119,9 @@ export interface Api {
   offsiteSet(enabled: boolean, dest: string): Promise<void>;
   offsiteCopy(): Promise<LastCopy>;
   catalogAddCustom(id: string, compose: string, env: string, start: boolean): Promise<string>;
+  /** Servers outside /opt/homelab that could be moved in. */
+  adoptScan(): Promise<AdoptCandidate[]>;
+  adoptRun(project: string): Promise<string>;
   catalogAdd(template: string, values: Record<string, string>, start: boolean): Promise<string>;
   catalogRemove(id: string): Promise<string>;
   gameSettings(id: string): Promise<GameSettings>;
@@ -128,6 +132,11 @@ export interface Api {
   settingsGet(): Promise<AppSettings>;
   brandSet(name: string, icon: string, color: string, theme: string): Promise<void>;
   welcomeReset(): Promise<void>;
+  /** Save look, server-card and dashboard choices. */
+  uiSet(ui: UiPrefs): Promise<void>;
+  /** Web version only: newer release? / pull it and restart. */
+  webUpdateInfo(): Promise<WebUpdateInfo>;
+  webUpdateRun(): Promise<void>;
   setWindowTitle(title: string): Promise<void>;
   settingsSet(sshHost: string, lanIp: string, tailscaleIp: string): Promise<void>;
   settingsProbe(): Promise<ServerProbe>;
@@ -235,6 +244,8 @@ const real: Api = {
   offsiteSet: (enabled, dest) => invoke("offsite_set", { enabled, dest }),
   offsiteCopy: () => invoke("offsite_copy"),
   catalogAddCustom: (id, compose, env, start) => invoke("catalog_add_custom", { id, compose, env, start }),
+  adoptScan: () => invoke("adopt_scan"),
+  adoptRun: (project) => invoke("adopt_run", { project }),
   catalogAdd: (template, values, start) => invoke("catalog_add", { template, values, start }),
   catalogRemove: (id) => invoke("catalog_remove", { id }),
   gameSettings: (id) => invoke("game_settings", { id }),
@@ -245,6 +256,9 @@ const real: Api = {
   settingsGet: () => invoke("settings_get"),
   brandSet: (name, icon, color, theme) => invoke("brand_set", { name, icon, color, theme }),
   welcomeReset: () => invoke("welcome_reset"),
+  uiSet: (ui) => invoke("ui_set", { ui }),
+  webUpdateInfo: () => invoke("web_update_info"),
+  webUpdateRun: async () => { await invoke("web_update_run"); },
   async setWindowTitle(title) {
     document.title = title;
     const { getCurrentWindow } = await import("@tauri-apps/api/window");
@@ -397,6 +411,12 @@ const mockBackups: Record<string, Backup[]> = {
     { file: "jellyfin-20261201-030000.tar.gz", size: 40_900_000, created: now() - 2 * 86400 - 3600 },
   ],
 };
+
+const mockAdopt: AdoptCandidate[] = [
+  { project: "portainer", dir: "/home/you/portainer", file: "docker-compose.yml", running: 1, containers: ["portainer"], problems: [], needsSudo: false, sudoCommand: null },
+  { project: "pihole", dir: "/opt/stacks/pihole", file: "compose.yaml", running: 1, containers: ["pihole"], problems: [], needsSudo: true, sudoCommand: "cd '/opt/stacks/pihole' && docker compose -p pihole -f 'compose.yaml' down && sudo mv '/opt/stacks/pihole' /opt/homelab/pihole && cd /opt/homelab/pihole && docker compose up -d" },
+  { project: "media", dir: "/home/you/media", file: "docker-compose.yml", running: 0, containers: [], problems: ["it uses folders outside its own (../), which would break when moved"], needsSudo: false, sudoCommand: null },
+];
 
 const mock: Api = {
   async mediaPick(folders) {
@@ -735,6 +755,21 @@ const mock: Api = {
       t("jellyseerr", "Jellyseerr", "app", "Request films and series for Jellyfin.", 0.3, [[5055, "tcp"]], [], "Open http://192.168.1.50:5055."),
       t("nextcloud", "Nextcloud", "app", "Your own Google Drive / Dropbox: files, photos, calendar and contacts.", 0.6, [[8088, "tcp"]], [], "Open http://192.168.1.50:8088."),
       t("mealie", "Mealie", "app", "Recipe manager and meal planner.", 0.5, [[9925, "tcp"]], [], "Open http://192.168.1.50:9925."),
+      t("pihole", "Pi-hole", "app", "The classic network-wide ad blocker.", 0.2, [[53, "udp"], [53, "tcp"], [8053, "tcp"]], [], "Open http://192.168.1.50:8053."),
+      t("filebrowser", "File Browser", "app", "Browse, upload and share the server's files from a web page.", 0.1, [[8095, "tcp"]], [], "Open http://192.168.1.50:8095."),
+      t("gitea", "Gitea", "app", "Your own GitHub on your server.", 0.3, [[3010, "tcp"], [2222, "tcp"]], [], "Open http://192.168.1.50:3010."),
+      t("actual", "Actual Budget", "app", "Simple, private budgeting.", 0.2, [[5006, "tcp"]], [], "Open http://192.168.1.50:5006."),
+      t("linkding", "linkding", "app", "A fast, tidy bookmark manager.", 0.1, [[9090, "tcp"]], [], "Open http://192.168.1.50:9090."),
+      t("memos", "Memos", "app", "Quick notes and a private timeline.", 0.1, [[5230, "tcp"]], [], "Open http://192.168.1.50:5230."),
+      t("ntfy", "ntfy", "app", "Your own push notifications.", 0.1, [[8093, "tcp"]], [], "Open http://192.168.1.50:8093."),
+      t("excalidraw", "Excalidraw", "app", "A hand-drawn style whiteboard.", 0.05, [[8094, "tcp"]], [], "Open http://192.168.1.50:8094."),
+      t("homebox", "Homebox", "app", "Keep track of everything you own.", 0.1, [[7745, "tcp"]], [], "Open http://192.168.1.50:7745."),
+      t("code-server", "VS Code (code-server)", "app", "Visual Studio Code in your browser.", 0.5, [[8443, "tcp"]], [], "Open http://192.168.1.50:8443."),
+      t("openspeedtest", "OpenSpeedTest", "app", "Test the speed between any device and your server.", 0.05, [[3005, "tcp"]], [], "Open http://192.168.1.50:3005."),
+      t("changedetection", "changedetection.io", "app", "Watches web pages and tells you when they change.", 0.2, [[5005, "tcp"]], [], "Open http://192.168.1.50:5005."),
+      t("dokuwiki", "DokuWiki", "app", "A simple wiki, no database needed.", 0.1, [[8097, "tcp"]], [], "Open http://192.168.1.50:8097."),
+      t("grocy", "Grocy", "app", "Groceries, shopping lists and chores.", 0.1, [[9283, "tcp"]], [], "Open http://192.168.1.50:9283."),
+      t("paperless", "Paperless-ngx", "app", "Scan your paper post and make it searchable.", 1.0, [[8010, "tcp"]], [], "Open http://192.168.1.50:8010."),
       t("homepage", "Homepage", "app", "A start page for your homelab: every service as a tile.", 0.2, [[3030, "tcp"]], [], "Open http://192.168.1.50:3030."),
       t("uptime-kuma", "Uptime Kuma", "app", "Watches websites and services and tells you when one goes down.", 0.3, [[3001, "tcp"]], [], "Open http://192.168.1.50:3001."),
       t("homeassistant", "Home Assistant", "app", "Smart-home hub: lights, sensors, automations.", 0.8, [[8123, "tcp"]], [], "Open http://192.168.1.50:8123."),
@@ -744,6 +779,17 @@ const mock: Api = {
       t("audiobookshelf", "Audiobookshelf", "app", "Audiobooks and podcasts, with progress sync and phone apps.", 0.4, [[13378, "tcp"]], [], "Open http://192.168.1.50:13378."),
       t("syncthing", "Syncthing", "app", "Keeps folders in sync between your PC, phone and the server.", 0.3, [[8384, "tcp"]], [], "Open http://192.168.1.50:8384."),
     ];
+  },
+  async adoptScan() {
+    await sleep(1200);
+    return mockAdopt.filter((c) => !mockServices.some((s) => s.id === c.project));
+  },
+  async adoptRun(project) {
+    await sleep(2500);
+    const c = mockAdopt.find((x) => x.project === project);
+    if (!c) throw "That server wasn't found any more. Scan again.";
+    mockServices.push({ id: project, containers: c.containers, name: project, url: null, state: c.running ? "running" : "stopped", status: c.running ? "Up 1 second" : "Exited (0)", image: project, ports: [] });
+    return `${project} moved to /opt/homelab/${project}${c.running ? " and started again" : ""}. It now gets backups, logs, updates and alerts like the others.`;
   },
   async catalogAddCustom(id, compose, _env, start) {
     await sleep(2000);
@@ -779,6 +825,16 @@ const mock: Api = {
   },
   async welcomeReset() {
     mockSettings.welcomed = false;
+  },
+  async uiSet(ui) {
+    mockSettings.ui = JSON.parse(JSON.stringify(ui));
+  },
+  async webUpdateInfo() {
+    await sleep(400);
+    return { current: "0.7.0", latest: "0.7.1", newer: true, canUpdate: true, composeDir: "/home/you/homelab-manager-web", releaseUrl: "https://github.com/StikaCZ/homelab-manager/releases/latest" };
+  },
+  async webUpdateRun() {
+    await sleep(800);
   },
   async setWindowTitle(title) {
     document.title = title;

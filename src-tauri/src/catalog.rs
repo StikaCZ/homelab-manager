@@ -1028,6 +1028,444 @@ services:
       homelab.url: "http://192.168.1.50:8384"
 "###,
         },
+        Template {
+            id: "pihole",
+            name: "Pi-hole",
+            category: "app",
+            description: "The classic network-wide ad blocker: point your router's DNS at it and every device gets fewer ads and trackers.",
+            memory_gb: 0.2,
+            ports: vec![p(53, "udp"), p(53, "tcp"), p(8053, "tcp")],
+            inputs: vec![input("ADMIN_PASSWORD", "Admin password", "password", "", false, "For the Pi-hole web page.")],
+            connect: "Open http://192.168.1.50:8053/admin and log in with your password. Then set your router's DNS server (or one device's DNS, to try it first) to 192.168.1.50. Only run one ad blocker: Pi-hole and AdGuard Home both need port 53.",
+            compose: r###"name: pihole
+services:
+  pihole:
+    image: pihole/pihole:latest
+    container_name: pihole
+    ports:
+      - "53:53/tcp"
+      - "53:53/udp"
+      - "8053:80/tcp"
+    environment:
+      TZ: Europe/London
+      FTLCONF_webserver_api_password: "${ADMIN_PASSWORD}"
+      FTLCONF_dns_listeningMode: "all"
+    volumes:
+      - ./etc-pihole:/etc/pihole
+    restart: unless-stopped
+    labels:
+      homelab.name: "Pi-hole"
+      homelab.url: "http://192.168.1.50:8053/admin"
+      homelab.backup: "/etc/pihole"
+"###,
+        },
+        Template {
+            id: "filebrowser",
+            name: "File Browser",
+            category: "app",
+            description: "Browse, upload, download and share the server's files from a web page.",
+            memory_gb: 0.1,
+            ports: vec![p(8095, "tcp")],
+            inputs: vec![input("FILES_DIR", "Folder to show", "path", "/home/you", false, "The folder on the server you want to browse.")],
+            connect: "Open http://192.168.1.50:8095 and log in as admin. The first password is random: find it in File Browser's Logs tab (search for password), then change it under Settings.",
+            compose: r###"name: filebrowser
+services:
+  filebrowser:
+    image: filebrowser/filebrowser:s6
+    container_name: filebrowser
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+    ports:
+      - "8095:80"
+    volumes:
+      - "${FILES_DIR}:/srv"
+      - ./database:/database
+      - ./config:/config
+    restart: unless-stopped
+    labels:
+      homelab.name: "File Browser"
+      homelab.url: "http://192.168.1.50:8095"
+      homelab.backup: "/database /config"
+"###,
+        },
+        Template {
+            id: "gitea",
+            name: "Gitea",
+            category: "app",
+            description: "Your own GitHub: git repositories, issues and pull requests on your server.",
+            memory_gb: 0.3,
+            ports: vec![p(3010, "tcp"), p(2222, "tcp")],
+            inputs: vec![],
+            connect: "Open http://192.168.1.50:3010. On the setup page keep SQLite, set the Server Domain to 192.168.1.50, the SSH port to 2222 and the base URL to http://192.168.1.50:3010/, and create the admin account at the bottom.",
+            compose: r###"name: gitea
+services:
+  gitea:
+    image: gitea/gitea:latest
+    container_name: gitea
+    environment:
+      USER_UID: "1000"
+      USER_GID: "1000"
+    ports:
+      - "3010:3000"
+      - "2222:22"
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+    labels:
+      homelab.name: "Gitea"
+      homelab.url: "http://192.168.1.50:3010"
+      homelab.backup: "/data"
+"###,
+        },
+        Template {
+            id: "actual",
+            name: "Actual Budget",
+            category: "app",
+            description: "Simple, private budgeting: envelopes, bank imports, reports, on your phone and PC.",
+            memory_gb: 0.2,
+            ports: vec![p(5006, "tcp")],
+            inputs: vec![],
+            connect: "Open http://192.168.1.50:5006 and set a server password. Browsers only allow Actual on https or the same PC, so for phones use Tailscale's HTTPS (tailscale serve) or open it on the server itself.",
+            compose: r###"name: actual
+services:
+  actual:
+    image: actualbudget/actual-server:latest
+    container_name: actual
+    ports:
+      - "5006:5006"
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+    labels:
+      homelab.name: "Actual Budget"
+      homelab.url: "http://192.168.1.50:5006"
+      homelab.backup: "/data"
+"###,
+        },
+        Template {
+            id: "linkding",
+            name: "linkding",
+            category: "app",
+            description: "A fast, tidy bookmark manager with tags, search and a browser extension.",
+            memory_gb: 0.1,
+            ports: vec![p(9090, "tcp")],
+            inputs: vec![input("ADMIN_PASSWORD", "Admin password", "password", "", false, "For the user admin.")],
+            connect: "Open http://192.168.1.50:9090 and log in as admin with your password. Add the linkding browser extension to save pages in one click.",
+            compose: r###"name: linkding
+services:
+  linkding:
+    image: sissbruecker/linkding:latest
+    container_name: linkding
+    environment:
+      LD_SUPERUSER_NAME: admin
+      LD_SUPERUSER_PASSWORD: "${ADMIN_PASSWORD}"
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./data:/etc/linkding/data
+    restart: unless-stopped
+    labels:
+      homelab.name: "linkding"
+      homelab.url: "http://192.168.1.50:9090"
+      homelab.backup: "/etc/linkding/data"
+"###,
+        },
+        Template {
+            id: "memos",
+            name: "Memos",
+            category: "app",
+            description: "Quick notes and a private timeline of thoughts, with tags and markdown.",
+            memory_gb: 0.1,
+            ports: vec![p(5230, "tcp")],
+            inputs: vec![],
+            connect: "Open http://192.168.1.50:5230. The first account you create is the admin.",
+            compose: r###"name: memos
+services:
+  memos:
+    image: neosmemo/memos:stable
+    container_name: memos
+    ports:
+      - "5230:5230"
+    volumes:
+      - ./data:/var/opt/memos
+    restart: unless-stopped
+    labels:
+      homelab.name: "Memos"
+      homelab.url: "http://192.168.1.50:5230"
+      homelab.backup: "/var/opt/memos"
+"###,
+        },
+        Template {
+            id: "ntfy",
+            name: "ntfy",
+            category: "app",
+            description: "Your own push notifications to your phone, from scripts, apps and this homelab.",
+            memory_gb: 0.1,
+            ports: vec![p(8093, "tcp")],
+            inputs: vec![],
+            connect: "In the ntfy phone app, add http://192.168.1.50:8093 as a server (Settings → Default server), then subscribe to a topic. Away from home it works over Tailscale.",
+            compose: r###"name: ntfy
+services:
+  ntfy:
+    image: binwiederhier/ntfy:latest
+    container_name: ntfy
+    command: serve
+    environment:
+      NTFY_BASE_URL: "http://192.168.1.50:8093"
+      NTFY_CACHE_FILE: /var/cache/ntfy/cache.db
+      NTFY_ATTACHMENT_CACHE_DIR: /var/cache/ntfy/attachments
+      TZ: Europe/London
+    ports:
+      - "8093:80"
+    volumes:
+      - ./cache:/var/cache/ntfy
+      - ./etc:/etc/ntfy
+    restart: unless-stopped
+    labels:
+      homelab.name: "ntfy"
+      homelab.url: "http://192.168.1.50:8093"
+      homelab.backup: "/etc/ntfy"
+"###,
+        },
+        Template {
+            id: "excalidraw",
+            name: "Excalidraw",
+            category: "app",
+            description: "A hand-drawn style whiteboard for sketches and diagrams, right in the browser.",
+            memory_gb: 0.05,
+            ports: vec![p(8094, "tcp")],
+            inputs: vec![],
+            connect: "Open http://192.168.1.50:8094. Drawings are saved in your browser; use Save to file to keep them.",
+            compose: r###"name: excalidraw
+services:
+  excalidraw:
+    image: excalidraw/excalidraw:latest
+    container_name: excalidraw
+    ports:
+      - "8094:80"
+    restart: unless-stopped
+    labels:
+      homelab.name: "Excalidraw"
+      homelab.url: "http://192.168.1.50:8094"
+      homelab.backup: "skip"
+"###,
+        },
+        Template {
+            id: "homebox",
+            name: "Homebox",
+            category: "app",
+            description: "Keep track of everything you own: where it is, receipts, warranties, with QR labels.",
+            memory_gb: 0.1,
+            ports: vec![p(7745, "tcp")],
+            inputs: vec![],
+            connect: "Open http://192.168.1.50:7745 and register your account. Once everyone has one, you can turn registration off in /opt/homelab/homebox/compose.yaml.",
+            compose: r###"name: homebox
+services:
+  homebox:
+    image: ghcr.io/sysadminsmedia/homebox:latest
+    container_name: homebox
+    environment:
+      HBOX_LOG_LEVEL: info
+      HBOX_OPTIONS_ALLOW_REGISTRATION: "true"
+      TZ: Europe/London
+    ports:
+      - "7745:7745"
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+    labels:
+      homelab.name: "Homebox"
+      homelab.url: "http://192.168.1.50:7745"
+      homelab.backup: "/data"
+"###,
+        },
+        Template {
+            id: "code-server",
+            name: "VS Code (code-server)",
+            category: "app",
+            description: "Visual Studio Code in your browser, running on the server: code from any device.",
+            memory_gb: 0.5,
+            ports: vec![p(8443, "tcp")],
+            inputs: vec![input("ADMIN_PASSWORD", "Admin password", "password", "", false, "To open the editor.")],
+            connect: "Open http://192.168.1.50:8443 and enter your password. Your files are in /opt/homelab/code-server/config/workspace.",
+            compose: r###"name: code-server
+services:
+  code-server:
+    image: lscr.io/linuxserver/code-server:latest
+    container_name: code-server
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Europe/London
+      PASSWORD: "${ADMIN_PASSWORD}"
+      DEFAULT_WORKSPACE: /config/workspace
+    ports:
+      - "8443:8443"
+    volumes:
+      - ./config:/config
+    restart: unless-stopped
+    labels:
+      homelab.name: "VS Code"
+      homelab.url: "http://192.168.1.50:8443"
+      homelab.backup: "/config"
+"###,
+        },
+        Template {
+            id: "openspeedtest",
+            name: "OpenSpeedTest",
+            category: "app",
+            description: "Test the speed between any device and your server: handy for Wi-Fi black spots.",
+            memory_gb: 0.05,
+            ports: vec![p(3005, "tcp")],
+            inputs: vec![],
+            connect: "Open http://192.168.1.50:3005 on a phone or PC and press Start.",
+            compose: r###"name: openspeedtest
+services:
+  openspeedtest:
+    image: openspeedtest/latest:latest
+    container_name: openspeedtest
+    ports:
+      - "3005:3000"
+    restart: unless-stopped
+    labels:
+      homelab.name: "OpenSpeedTest"
+      homelab.url: "http://192.168.1.50:3005"
+      homelab.backup: "skip"
+"###,
+        },
+        Template {
+            id: "changedetection",
+            name: "changedetection.io",
+            category: "app",
+            description: "Watches web pages and tells you when they change: prices, stock, news, job posts.",
+            memory_gb: 0.2,
+            ports: vec![p(5005, "tcp")],
+            inputs: vec![],
+            connect: "Open http://192.168.1.50:5005 and add a page to watch. Under Settings → Notifications you can send alerts to ntfy or Discord.",
+            compose: r###"name: changedetection
+services:
+  changedetection:
+    image: ghcr.io/dgtlmoon/changedetection.io:latest
+    container_name: changedetection
+    environment:
+      BASE_URL: "http://192.168.1.50:5005"
+    ports:
+      - "5005:5000"
+    volumes:
+      - ./datastore:/datastore
+    restart: unless-stopped
+    labels:
+      homelab.name: "changedetection.io"
+      homelab.url: "http://192.168.1.50:5005"
+      homelab.backup: "/datastore"
+"###,
+        },
+        Template {
+            id: "dokuwiki",
+            name: "DokuWiki",
+            category: "app",
+            description: "A simple wiki for notes, guides and how-tos. No database needed.",
+            memory_gb: 0.1,
+            ports: vec![p(8097, "tcp")],
+            inputs: vec![],
+            connect: "Open http://192.168.1.50:8097/install.php once to name the wiki and create the admin account.",
+            compose: r###"name: dokuwiki
+services:
+  dokuwiki:
+    image: lscr.io/linuxserver/dokuwiki:latest
+    container_name: dokuwiki
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Europe/London
+    ports:
+      - "8097:80"
+    volumes:
+      - ./config:/config
+    restart: unless-stopped
+    labels:
+      homelab.name: "DokuWiki"
+      homelab.url: "http://192.168.1.50:8097"
+      homelab.backup: "/config"
+"###,
+        },
+        Template {
+            id: "grocy",
+            name: "Grocy",
+            category: "app",
+            description: "Groceries and household: what's in the fridge, shopping lists, chores and recipes.",
+            memory_gb: 0.1,
+            ports: vec![p(9283, "tcp")],
+            inputs: vec![],
+            connect: "Open http://192.168.1.50:9283 and log in as admin with password admin, then change it straight away (top right → Change password).",
+            compose: r###"name: grocy
+services:
+  grocy:
+    image: lscr.io/linuxserver/grocy:latest
+    container_name: grocy
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Europe/London
+    ports:
+      - "9283:80"
+    volumes:
+      - ./config:/config
+    restart: unless-stopped
+    labels:
+      homelab.name: "Grocy"
+      homelab.url: "http://192.168.1.50:9283"
+      homelab.backup: "/config"
+"###,
+        },
+        Template {
+            id: "paperless",
+            name: "Paperless-ngx",
+            category: "app",
+            description: "Scan your paper post and bills: it reads the text, tags them and makes everything searchable. Uses about 1 GB.",
+            memory_gb: 1.0,
+            ports: vec![p(8010, "tcp")],
+            inputs: vec![input("ADMIN_PASSWORD", "Admin password", "password", "", false, "For the user admin.")],
+            connect: "Open http://192.168.1.50:8010 and log in as admin with your password. Drop scans or PDFs into /opt/homelab/paperless/consume (or upload them on the page) and they're read automatically.",
+            compose: r###"name: paperless
+services:
+  broker:
+    image: docker.io/library/redis:7
+    container_name: paperless-redis
+    volumes:
+      - ./redis:/data
+    restart: unless-stopped
+    labels:
+      homelab.backup: "skip"
+  paperless:
+    image: ghcr.io/paperless-ngx/paperless-ngx:latest
+    container_name: paperless
+    depends_on:
+      - broker
+    environment:
+      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_URL: "http://192.168.1.50:8010"
+      PAPERLESS_ADMIN_USER: admin
+      PAPERLESS_ADMIN_PASSWORD: "${ADMIN_PASSWORD}"
+      PAPERLESS_TIME_ZONE: Europe/London
+      PAPERLESS_OCR_LANGUAGE: eng
+      USERMAP_UID: "1000"
+      USERMAP_GID: "1000"
+    ports:
+      - "8010:8000"
+    volumes:
+      - ./data:/usr/src/paperless/data
+      - ./media:/usr/src/paperless/media
+      - ./export:/usr/src/paperless/export
+      - ./consume:/usr/src/paperless/consume
+    restart: unless-stopped
+    labels:
+      homelab.name: "Paperless-ngx"
+      homelab.url: "http://192.168.1.50:8010"
+      homelab.backup: "/usr/src/paperless/data /usr/src/paperless/media"
+"###,
+        },
     ]
 }
 
@@ -1044,6 +1482,22 @@ pub fn catalog_list() -> Vec<Template> {
             t
         })
         .collect()
+}
+
+/// The first run of 32+ hex characters in pasted text (a playit.gg secret key).
+fn playit_key(text: &str) -> Option<&str> {
+    let b = text.as_bytes();
+    let mut start = None;
+    for (i, c) in b.iter().enumerate().chain(std::iter::once((b.len(), &b' '))) {
+        if c.is_ascii_hexdigit() {
+            start.get_or_insert(i);
+        } else if let Some(s) = start.take() {
+            if i - s >= 32 {
+                return Some(&text[s..i]);
+            }
+        }
+    }
+    None
 }
 
 /// Swap the default addresses in a template for the ones on the Settings page.
@@ -1186,7 +1640,10 @@ pub async fn catalog_add(template: String, values: HashMap<String, String>, star
     // Answers -> .env lines
     let mut env = String::new();
     for i in &t.inputs {
-        let mut v = check_value(i, values.get(i.key).map(String::as_str).unwrap_or(""))?;
+        let raw = values.get(i.key).map(String::as_str).unwrap_or("");
+        // playit.gg's Copy buttons copy the whole `docker run …` / compose text: keep just the key.
+        let raw = if i.key == "SECRET_KEY" { playit_key(raw).unwrap_or(raw) } else { raw };
+        let mut v = check_value(i, raw)?;
         if i.key == "SERVER_PASS" && (v.len() < 5 || values.get("SERVER_NAME").is_some_and(|n| n.contains(&v))) {
             return Err("The Valheim password needs at least 5 characters and can't be part of the server name.".into());
         }
@@ -1252,7 +1709,7 @@ echo OK
 }
 
 /// Folder names the app already uses for itself.
-const RESERVED: &[&str] = &["backups", "bin", "status", "trash"];
+pub(crate) const RESERVED: &[&str] = &["backups", "bin", "status", "trash"];
 
 /// Make the compose project name match the folder, so the app can find and
 /// control it: drop any top-level `name:` and put ours first.
@@ -1377,6 +1834,15 @@ mod tests {
                 assert!(t.compose.contains(&format!("${{{}}}", i.key)), "{} uses {}", t.id, i.key);
             }
         }
+    }
+
+    #[test]
+    fn playit_key_from_pasted_command() {
+        let key = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"; // made up
+        assert_eq!(playit_key(&format!("docker run --rm -it --net=host -e\nSECRET_KEY={key}\nghcr.io/playit-cloud/playit-agent:1.0")), Some(key));
+        assert_eq!(playit_key(&format!("  - SECRET_KEY={key}")), Some(key));
+        assert_eq!(playit_key(key), Some(key));
+        assert_eq!(playit_key("nope"), None);
     }
 
     #[test]
