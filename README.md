@@ -29,22 +29,14 @@ Terraria, Palworld and all the apps run on ARM too.
 
 ## Install
 
-Pick **one**.
+Pick **one**:
 
-### Option A: Desktop app (Linux)
+- **Web version (recommended):** runs in Docker on your server and you open it in any browser,
+  on any computer or phone. **No SSH, keys or passwords to set up**: it manages the server it runs on directly.
+- **Desktop app:** an app for your Linux PC that connects to the server over **SSH**. Handy if you
+  want backups copied to your PC or prefer a desktop app.
 
-1. Go to **[Releases](https://github.com/StikaCZ/homelab-manager/releases/latest)**.
-2. Download the file for your system: `amd64`/`x86_64` for most PCs, `arm64`/`aarch64` for ARM (like a Raspberry Pi).
-
-   | Your Linux | Download | Then |
-   |---|---|---|
-   | Ubuntu, Debian, Mint, Pop!_OS | the `.deb` | `sudo apt install ./Homelab*.deb` |
-   | Fedora, openSUSE | the `.rpm` | `sudo dnf install ./Homelab*.rpm` (openSUSE: `sudo zypper install ./Homelab*.rpm`) |
-   | Anything else | the `.AppImage` | right-click → Properties → allow running as a program, then double-click it |
-
-3. Open **Homelab Manager** from your app menu.
-
-### Option B: Web version (any computer or phone)
+### Option A: Web version (recommended)
 
 Runs in Docker **on the server it manages** (Intel/AMD or ARM), and you open it in a browser.
 Do these steps on the server, logged in as your normal user.
@@ -104,16 +96,30 @@ server's address and settings by itself, so there's no setup to do.
 
 **Updating:** press **Update** when the sidebar says a new version is out, or run `docker compose pull && docker compose up -d` in that folder.
 
+### Option B: Desktop app (Linux PC)
+
+1. Go to **[Releases](https://github.com/StikaCZ/homelab-manager/releases/latest)**.
+2. Download the file for your system: `amd64`/`x86_64` for most PCs, `arm64`/`aarch64` for ARM (like a Raspberry Pi).
+
+   | Your Linux | Download | Then |
+   |---|---|---|
+   | Ubuntu, Debian, Mint, Pop!_OS | the `.deb` | `sudo apt install ./Homelab*.deb` |
+   | Fedora, openSUSE | the `.rpm` | `sudo dnf install ./Homelab*.rpm` (openSUSE: `sudo zypper install ./Homelab*.rpm`) |
+   | Anything else | the `.AppImage` | right-click → Properties → allow running as a program, then double-click it |
+
+3. Open **Homelab Manager** from your app menu. It connects to your server over SSH (the setup walks you through it).
+
 ---
 
 ## First start
 
-The app walks you through it:
-
-1. **Welcome:** give your homelab a name and pick a look.
-2. **Connect:** enter your server as `you@192.168.1.50` (your username and the server's address).
-   Pick **A key just for this app**, press **Create**, then run the one command it shows.
-3. **Connect & check:** it checks Docker and everything else, and shows a copy-paste fix for anything missing.
+- **Web version:** open the page, choose a password, give your homelab a name and pick a look. That's it:
+  it already knows the server it runs on.
+- **Desktop app:** the app walks you through it:
+  1. **Welcome:** give your homelab a name and pick a look.
+  2. **Connect:** enter your server as `you@192.168.1.50` (your username and the server's address).
+     Pick **A key just for this app**, press **Create**, then run the one command it shows.
+  3. **Connect & check:** it checks Docker and everything else, and shows a copy-paste fix for anything missing.
 
 Then press **Add server** and pick something. Good first steps: turn on **nightly backups**
 and **alerts**, and open the **Security** page.
@@ -153,8 +159,10 @@ Already have servers made with Docker Compose (Dockge, Portainer…)? **Add serv
 <details>
 <summary><b>"Can't talk to the server"</b></summary>
 
-Check the server is on, and try `ssh you@your-server` in a terminal. If that asks for a password,
-run the setup again (**Settings → Run the setup wizard**) and use **A key just for this app**.
+- **Web version:** check `compose.yaml` has `pid: host`, `privileged: true` and `user: "0:0"`, and that
+  `HM_LOCAL_USER` is your username (`whoami`). Then `docker compose up -d` again.
+- **Desktop app:** check the server is on, and try `ssh you@your-server` in a terminal. If that asks for a
+  password, run the setup again (**Settings → Run the setup wizard**) and use **A key just for this app**.
 </details>
 
 <details>
