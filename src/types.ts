@@ -493,4 +493,6 @@ export interface GameMap {
   image: string | null;
   links: { label: string; url: string }[];
   note: string | null;
+  /** The picture is being drawn: look again in a few seconds. */
+  drawing?: boolean;
 }

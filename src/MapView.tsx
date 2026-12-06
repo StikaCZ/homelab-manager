@@ -8,10 +8,23 @@ export function MapView({ service }: { service: Service }) {
   const [m, setM] = useState<GameMap | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [big, setBig] = useState(false);
 
   useEffect(() => {
     setM(null);
-    api.gameMap(service.id).then(setM).catch((e) => setError(errorText(e)));
+    let stop = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const load = () =>
+      api.gameMap(service.id).then((v) => {
+        if (stop) return;
+        setM(v);
+        if (v.drawing) timer = setTimeout(load, 3000); // the server is drawing it: check again
+      }).catch((e) => !stop && setError(errorText(e)));
+    load();
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+    };
   }, [service.id]);
 
   if (error) return <div className="maint"><div className="logs-error">{error}</div></div>;
@@ -21,11 +34,17 @@ export function MapView({ service }: { service: Service }) {
   return (
     <div className="maint map-view">
       {m.image ? (
-        <button className="map-picture" onClick={() => api.openUrl(m.image!)} title="Open full size">
+        <button className="map-picture" onClick={() => (m.image!.startsWith("data:") ? setBig(true) : api.openUrl(m.image!))} title="Show it big">
           <img src={m.image} alt={`${service.name} map`} />
         </button>
       ) : (
-        <div className="map-placeholder"><MapIcon size={40} /></div>
+        <div className="map-placeholder">{m.drawing ? <><span className="spinner" /> Drawing the map…</> : <MapIcon size={40} />}</div>
+      )}
+      {big && m.image && (
+        <div className="map-big" onClick={() => setBig(false)} role="dialog" aria-label="Map">
+          <img src={m.image} alt={`${service.name} map`} />
+          <span className="small">Click anywhere to close. Scroll sideways to look around.</span>
+        </div>
       )}
       <dl className="map-facts">
         {facts.filter(([, v]) => v).map(([k, v]) => (

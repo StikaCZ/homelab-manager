@@ -29,6 +29,8 @@ pub struct GameMap {
     image: Option<String>,
     links: Vec<Link>,
     note: Option<String>,
+    /// The map picture is being drawn (look again in a few seconds).
+    drawing: bool,
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]
@@ -127,17 +129,59 @@ fn parse_rust(logs: &str) -> GameMap {
     m
 }
 
+/// Draws a .wld into a PNG on the server (only the Python standard library).
+const TERRARIA_MAP: &str = include_str!("terraria_map.py");
+const TM_SCRIPT: &str = "/opt/homelab/bin/homelab-terraria-map";
+const TM_OUT: &str = "/opt/homelab/.cache/terraria-map.png";
+
+/// Single-quote for the remote shell.
+fn q(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
 async fn terraria() -> Result<GameMap, String> {
     let out = ssh::run("f=$(docker inspect -f '{{range .Args}}{{.}} {{end}}' terraria 2>/dev/null | grep -oE '[^ ]*serverconfig[^ ]*' | head -1); [ -n \"$f\" ] && grep -m2 -E '^(world|autocreate)=' \"$f\"; true".into()).await.unwrap_or_default();
-    let world = out.lines().find_map(|l| l.strip_prefix("world=")).map(|p| p.rsplit('/').next().unwrap_or(p).trim_end_matches(".wld").to_string());
+    let world_path = out.lines().find_map(|l| l.strip_prefix("world=")).map(|s| s.trim().to_string());
+    let world = world_path.as_deref().map(|p| p.rsplit('/').next().unwrap_or(p).trim_end_matches(".wld").to_string());
     let size = out.lines().find_map(|l| l.strip_prefix("autocreate=")).map(|s| match s.trim() { "1" => "Small", "2" => "Medium", "3" => "Large", o => o }.to_string());
-    Ok(GameMap {
+    let mut m = GameMap {
         world,
         size,
-        note: Some("Terraria doesn't publish a map picture. To see the whole world, back it up (Backups & updates), copy the .wld file to your PC and open it in TEdit (free).".into()),
-        links: vec![Link { label: "Get TEdit".into(), url: "https://www.binaryconstruct.com/tedit/".into() }],
+        note: Some("Drawn from the world file, so it shows the world as of its last save (the server saves every few minutes). Modded blocks (tModLoader) show as empty space.".into()),
         ..Default::default()
-    })
+    };
+    let Some(path) = world_path.filter(|p| p.starts_with('/') && p.ends_with(".wld") && !p.contains('\'')) else {
+        m.note = Some("Couldn't find the world file (the world= line in serverconfig.txt).".into());
+        return Ok(m);
+    };
+    ssh::run_with_input(
+        format!("mkdir -p /opt/homelab/bin /opt/homelab/.cache && cat > {TM_SCRIPT}.tmp && chmod 755 {TM_SCRIPT}.tmp && mv -f {TM_SCRIPT}.tmp {TM_SCRIPT}"),
+        TERRARIA_MAP.as_bytes().to_vec(),
+    )
+    .await?;
+    // Fresh picture -> send it; being drawn -> say so; otherwise start drawing it.
+    let w = q(&path);
+    let reply = ssh::run(format!(
+        "W={w}; O={TM_OUT}; [ -f \"$W\" ] || {{ echo MISSING; exit 0; }}; \
+         if [ -f \"$O\" ] && [ \"$O\" -nt \"$W\" ]; then echo READY; base64 -w0 \"$O\"; \
+         elif pgrep -f 'python3 /opt/homelab/bin/[h]omelab-terraria-map' >/dev/null; then echo DRAWING; cat \"$O.status\" 2>/dev/null; \
+         elif [ -f \"$O.status\" ] && [ \"$O.status\" -nt \"$W\" ] && grep -q '^error' \"$O.status\"; then echo FAILED; cat \"$O.status\"; \
+         else nohup python3 {TM_SCRIPT} \"$W\" \"$O\" >/dev/null 2>&1 </dev/null & echo STARTED; fi"
+    ))
+    .await?;
+    let mut lines = reply.lines();
+    match lines.next().unwrap_or("").trim() {
+        "READY" => m.image = Some(format!("data:image/png;base64,{}", lines.next().unwrap_or("").trim())),
+        "DRAWING" | "STARTED" => {
+            m.drawing = true;
+            let pct = lines.next().and_then(|l| l.trim().strip_prefix("drawing ")).unwrap_or("").to_string();
+            m.note = Some(format!("Drawing the map{}… This takes a few seconds to a minute.", if pct.is_empty() { String::new() } else { format!(" ({pct})") }));
+        }
+        "FAILED" => m.note = Some(format!("Couldn't draw the map: {}", lines.next().unwrap_or("").trim_start_matches("error: "))),
+        "MISSING" => m.note = Some(format!("The world file isn't there: {path}")),
+        _ => {}
+    }
+    Ok(m)
 }
 
 #[cfg(test)]

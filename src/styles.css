@@ -1218,3 +1218,6 @@ code { background: var(--bg); border: 1px solid var(--border); color: var(--text
 .map-facts div { display: flex; flex-direction: column; gap: 4px; }
 .map-facts dt { font-size: 12px; color: var(--muted); }
 .map-facts dd { margin: 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.map-placeholder { gap: 10px; grid-auto-flow: column; }
+.map-big { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, 0.85); overflow: auto; cursor: zoom-out; display: flex; flex-direction: column; gap: 8px; padding: 16px; color: #ddd; }
+.map-big img { image-rendering: pixelated; height: calc(100vh - 60px); width: auto; max-width: none; align-self: flex-start; }
