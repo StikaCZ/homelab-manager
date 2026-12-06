@@ -96,46 +96,53 @@ touch "$HOME/.ssh/authorized_keys" && chmod 600 "$HOME/.ssh/authorized_keys"
 grep -qF "$(cut -d' ' -f2 "$KEY.pub")" "$HOME/.ssh/authorized_keys" || cat "$KEY.pub" >> "$HOME/.ssh/authorized_keys"
 ok "The app's key is allowed to log in as $ME"
 
+# The app shares this machine's network and logs in to itself at 127.0.0.1, so a
+# changed IP address or a firewall can't get in the way. (lanIp is what friends use.)
 SETTINGS=data/.config/homelab-manager/settings.json
-if [ ! -f "$SETTINGS" ]; then
-  cat > "$SETTINGS" <<JSON
-{
-  "sshHost": "$ME@$LAN_IP",
-  "lanIp": "$LAN_IP",
-  "tailscaleIp": "$TS_IP",
-  "useAppKey": true,
-  "serverHome": "$HOME",
-  "setupDone": true
-}
-JSON
-fi
+python3 - "$SETTINGS" "$ME" "$LAN_IP" "$TS_IP" "$HOME" <<'PY'
+import json, os, sys
+path, me, lan, ts, home = sys.argv[1:6]
+try:
+    s = json.load(open(path))
+except Exception:
+    s = {}
+s.update({"sshHost": me + "@127.0.0.1", "useAppKey": True, "serverHome": home, "setupDone": True})
+s.setdefault("lanIp", lan)
+if ts:
+    s.setdefault("tailscaleIp", ts)
+json.dump(s, open(path, "w"), indent=2)
+PY
 # The app in the container runs as user 1000.
 sudo chown -R 1000:1000 data
 sudo chmod 700 data/.ssh
 sudo chmod 600 "$KEY"
-ok "Server address: $ME@$LAN_IP"
+ok "Settings saved (this machine: $LAN_IP)"
 
-# 6. compose.yaml and start
-PORT=8080
-if command -v ss >/dev/null && ss -ltnH "sport = :$PORT" | grep -q . && ! $DOCKER ps --format '{{.Names}}' | grep -qx homelab-manager; then
-  for p in 8081 8082 8090 8180 8880; do ss -ltnH "sport = :$p" | grep -q . || { PORT=$p; break; }; done
+# 6. compose.yaml (the port chosen the first time is kept)
+OLD_PORT=""
+if [ -f compose.yaml ]; then
+  OLD_PORT="$(sed -n -e 's/^ *- "\([0-9]*\):8080".*/\1/p' -e 's/^ *HM_PORT: *"\{0,1\}\([0-9]*\)"\{0,1\}.*/\1/p' compose.yaml | head -1)"
 fi
-[ -f compose.yaml ] && grep -q 'data:/data' compose.yaml && ! grep -q '\./data:/data' compose.yaml && $DOCKER compose down 2>/dev/null || true
-if [ ! -f compose.yaml ] || ! grep -q '\./data:/data' compose.yaml; then
-  cat > compose.yaml <<YAML
-# Homelab Manager, web version. Update: docker compose pull && docker compose up -d
+PORT="${OLD_PORT:-8080}"
+if [ -z "$OLD_PORT" ] && command -v ss >/dev/null; then
+  for p in 8080 8081 8082 8090 8180 8880; do ss -ltnH "sport = :$p" | grep -q . || { PORT=$p; break; }; done
+fi
+[ -f compose.yaml ] && $DOCKER compose down 2>/dev/null || true
+cat > compose.yaml <<YAML
+# Homelab Manager, web version. Update: run the install command again,
+# or: docker compose pull && docker compose up -d
 services:
   homelab-manager:
     image: $IMAGE
     container_name: homelab-manager
-    ports:
-      - "$PORT:8080"
+    network_mode: host      # logs in to this machine at 127.0.0.1; web page on port $PORT
+    environment:
+      HM_PORT: "$PORT"
     volumes:
       - ./data:/data
     restart: unless-stopped
 YAML
-fi
-PORT="$(sed -n 's/^ *- "\([0-9]*\):8080".*/\1/p' compose.yaml | head -1)"
+
 say "Downloading and starting the app"
 # An older copy set up by hand elsewhere would clash on the name: replace it.
 OLD_DIR="$($DOCKER inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' homelab-manager 2>/dev/null || true)"
@@ -145,6 +152,37 @@ if [ -n "$OLD_DIR" ] && [ "$OLD_DIR" != "$DIR" ]; then
 fi
 $DOCKER compose pull -q
 $DOCKER compose up -d
+
+# 7. Test the exact login the app uses, and fix the usual problems by itself.
+say "Checking the app can log in to this machine"
+test_login() {
+  $DOCKER exec homelab-manager ssh -i /data/.ssh/homelab_manager_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes \
+    -o StrictHostKeyChecking=accept-new -o ConnectTimeout=8 "$ME@127.0.0.1" 'docker ps >/dev/null && python3 -c "print(\"LOGIN-OK\")"' 2>&1 || true
+}
+for _ in 1 2 3 4 5 6 7 8 9 10; do $DOCKER exec homelab-manager true 2>/dev/null && break; sleep 1; done
+OUT="$(test_login)"
+if ! grep -q LOGIN-OK <<<"$OUT"; then
+  # Usual fixes: sshd refuses keys in a home folder others can write to; the docker group.
+  chmod go-w "$HOME" "$HOME/.ssh" 2>/dev/null || true
+  chmod 600 "$HOME/.ssh/authorized_keys" 2>/dev/null || true
+  sudo usermod -aG docker "$ME" 2>/dev/null || true
+  if command -v systemctl >/dev/null; then sudo systemctl restart ssh 2>/dev/null || sudo systemctl restart sshd 2>/dev/null || true; fi
+  sleep 2
+  OUT="$(test_login)"
+fi
+if grep -q LOGIN-OK <<<"$OUT"; then
+  ok "The app can log in and use Docker"
+else
+  printf '\033[1;31m ✗ The app couldn'"'"'t log in to this machine yet.\033[0m\n'
+  case "$OUT" in
+    *"Connection refused"*) echo "   SSH isn't running. Start it with: sudo systemctl enable --now ssh   (then run this installer again)" ;;
+    *"Permission denied (publickey"*) echo "   SSH refused the app's key. Check /etc/ssh/sshd_config doesn't say 'PubkeyAuthentication no', then run this installer again." ;;
+    *[Dd]ocker*"permission denied"*|*"docker.sock"*) echo "   Your user can't use Docker yet. Restart this machine once (the docker group then applies), and it will work." ;;
+    *"python3"*"not found"*) echo "   Python 3 is missing. Install it and run this installer again." ;;
+    *) echo "   What SSH said:"; grep -v '^ *$' <<<"$OUT" | grep '[[:alnum:]]' | tail -5 | sed 's/^/     /' ;;
+  esac
+  echo "   Send that message to whoever is helping you."
+fi
 
 echo
 ok "Done! Open  http://$LAN_IP:$PORT  in a browser and choose a password."
