@@ -137,6 +137,8 @@ export interface Api {
   welcomeReset(): Promise<void>;
   /** Save look, server-card and dashboard choices. */
   uiSet(ui: UiPrefs): Promise<void>;
+  /** Bring the app's scripts on the server up to date (after an app update). */
+  scriptsRefresh(): Promise<number>;
   /** Web version only: newer release? / pull it and restart. */
   webUpdateInfo(): Promise<WebUpdateInfo>;
   webUpdateRun(): Promise<void>;
@@ -262,6 +264,7 @@ const real: Api = {
   brandSet: (name, icon, color, theme) => invoke("brand_set", { name, icon, color, theme }),
   welcomeReset: () => invoke("welcome_reset"),
   uiSet: (ui) => invoke("ui_set", { ui }),
+  scriptsRefresh: () => invoke("scripts_refresh"),
   webUpdateInfo: () => invoke("web_update_info"),
   webUpdateRun: async () => { await invoke("web_update_run"); },
   async setWindowTitle(title) {
@@ -845,6 +848,9 @@ const mock: Api = {
   async uiSet(ui) {
     mockSettings.ui = JSON.parse(JSON.stringify(ui));
   },
+  async scriptsRefresh() {
+    return 0;
+  },
   async webUpdateInfo() {
     await sleep(400);
     return { current: "0.7.0", latest: "0.7.1", newer: true, canUpdate: true, composeDir: "/home/you/homelab-manager-web", releaseUrl: "https://github.com/StikaCZ/homelab-manager/releases/latest" };
@@ -1108,12 +1114,138 @@ const mock: Api = {
   },
 };
 
+// ---- Web version: films & shows picked in the browser, uploaded to the server ----
+// Files are kept here by an id ("web:<n>/<name>") that stands in for a path.
+const webFiles = new Map<string, File>();
+let webFileCount = 0;
+const webProgress = new Set<(p: MediaProgress) => void>();
+let webXhr: XMLHttpRequest | null = null;
+let webCancel = false;
+
+function keepFiles(files: Iterable<File>): string[] {
+  const ids: string[] = [];
+  for (const f of files) {
+    const name = (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
+    const id = `web:${++webFileCount}/${name}`;
+    webFiles.set(id, f);
+    ids.push(id);
+  }
+  return ids;
+}
+
+function pickFiles(folders: boolean): Promise<string[]> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.multiple = true;
+    if (folders) input.setAttribute("webkitdirectory", "");
+    else input.accept = "video/*,.mkv,.avi,.m4v,.ts,.wmv,.flv";
+    input.onchange = () => resolve(keepFiles(input.files ?? []));
+    input.oncancel = () => resolve([]);
+    input.click();
+  });
+}
+
+function sendFile(file: File, ticket: string, index: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    webXhr = xhr;
+    xhr.open("POST", `/api/upload/media?ticket=${encodeURIComponent(ticket)}`);
+    xhr.withCredentials = true;
+    let last = -1;
+    xhr.upload.onprogress = (e) => {
+      if (!e.lengthComputable) return;
+      const percent = Math.min(99, Math.floor((e.loaded / e.total) * 100));
+      if (percent !== last) {
+        last = percent;
+        webProgress.forEach((cb) => cb({ index, percent, state: "copying", message: null }));
+      }
+    };
+    xhr.onload = () => {
+      if (xhr.status === 401) window.dispatchEvent(new Event(LOGGED_OUT));
+      if (xhr.status >= 200 && xhr.status < 300) resolve();
+      else {
+        let msg = `The server answered ${xhr.status}.`;
+        try { msg = JSON.parse(xhr.responseText).error ?? msg; } catch { /* keep */ }
+        reject(msg);
+      }
+    };
+    xhr.onerror = () => reject("The connection dropped.");
+    xhr.onabort = () => reject("Stopped.");
+    xhr.send(file);
+  });
+}
+
 /** The web version: the same calls over /api; nothing that needs the desktop window. */
 const web: Api = {
   ...real,
-  async mediaPick() { return []; },
-  async onFileDrop() { return () => {}; },
-  async onMediaProgress() { return () => {}; },
+  mediaPick: (folders) => pickFiles(folders),
+  async onFileDrop(cb, hover) {
+    let depth = 0;
+    const enter = (e: DragEvent) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); depth++; hover?.(true); } };
+    const over = (e: DragEvent) => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); };
+    const leave = () => { depth = Math.max(0, depth - 1); if (!depth) hover?.(false); };
+    const drop = (e: DragEvent) => {
+      if (!e.dataTransfer?.files.length) return;
+      e.preventDefault();
+      depth = 0;
+      hover?.(false);
+      cb(keepFiles(e.dataTransfer.files));
+    };
+    window.addEventListener("dragenter", enter);
+    window.addEventListener("dragover", over);
+    window.addEventListener("dragleave", leave);
+    window.addEventListener("drop", drop);
+    return () => {
+      window.removeEventListener("dragenter", enter);
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("dragleave", leave);
+      window.removeEventListener("drop", drop);
+    };
+  },
+  async onMediaProgress(cb) {
+    webProgress.add(cb);
+    return () => { webProgress.delete(cb); };
+  },
+  async mediaGuess(paths) {
+    const files = paths.filter((p) => webFiles.has(p)).map((p) => [p, p.slice(p.indexOf("/") + 1), webFiles.get(p)!.size] as [string, string, number]);
+    return invoke<MediaItem[]>("media_guess_names", { files });
+  },
+  async mediaUpload(items) {
+    webCancel = false;
+    const plan = await invoke<{ tickets: string[]; changed: boolean }>("media_web_plan", { items });
+    let ok = 0;
+    const failed: string[] = [];
+    for (const [index, item] of items.entries()) {
+      const emit = (p: Omit<MediaProgress, "index">) => webProgress.forEach((cb) => cb({ index, ...p }));
+      const file = webFiles.get(item.path);
+      if (webCancel || !file) {
+        emit({ percent: 0, state: webCancel ? "skipped" : "failed", message: file ? null : "The file isn't available any more. Pick it again." });
+        continue;
+      }
+      emit({ percent: 0, state: "copying", message: null });
+      try {
+        await sendFile(file, plan.tickets[index], index);
+        ok++;
+        webFiles.delete(item.path);
+        emit({ percent: 100, state: "done", message: null });
+      } catch (e) {
+        const msg = errorText(e);
+        if (webCancel) emit({ percent: 0, state: "skipped", message: null });
+        else {
+          failed.push(`${item.title}: ${msg}`);
+          emit({ percent: 0, state: "failed", message: msg });
+        }
+      }
+    }
+    webXhr = null;
+    if (ok === 0 && failed.length === 0) throw "Stopped before anything was copied.";
+    return invoke<string>("media_web_finish", { ok, failed, changed: plan.changed });
+  },
+  async mediaCancel() {
+    webCancel = true;
+    webXhr?.abort();
+  },
   async setWindowTitle(title) { document.title = title; },
   async appRestart() {},
   mcUploadMod: async (file) => {

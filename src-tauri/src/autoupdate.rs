@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::docker::is_valid_id;
 use crate::ssh;
 
-const SCRIPT_PATH: &str = "/opt/homelab/bin/homelab-autoupdate";
+pub(crate) const SCRIPT_PATH: &str = "/opt/homelab/bin/homelab-autoupdate";
 const CONF: &str = "/opt/homelab/autoupdate.conf";
 const LOG: &str = "/opt/homelab/backups/autoupdate.log";
 const MARK: &str = "# homelab-manager autoupdate";
@@ -111,7 +111,7 @@ pub struct AutoUpdateStatus {
     recent: Vec<UpdateEntry>,
 }
 
-fn script() -> String {
+pub(crate) fn script() -> String {
     SCRIPT.replace("__BACKUP__", &crate::nightly::backup_function())
 }
 

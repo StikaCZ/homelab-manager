@@ -21,6 +21,7 @@ mod players;
 mod public;
 mod rustmods;
 mod schedules;
+mod scripts;
 mod security;
 mod settings;
 mod setup;
@@ -45,6 +46,7 @@ pub fn run() {
             appupdate::app_update_info,
             health::health_check,
             security::security_check,
+            scripts::scripts_refresh,
             security::security_fix,
             weekly::summary_get,
             weekly::summary_set,

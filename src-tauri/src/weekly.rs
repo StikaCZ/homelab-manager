@@ -9,13 +9,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::ssh;
 
-const SCRIPT_PATH: &str = "/opt/homelab/bin/homelab-summary";
+pub(crate) const SCRIPT_PATH: &str = "/opt/homelab/bin/homelab-summary";
 const CONF: &str = "/opt/homelab/summary.json";
 const MARK: &str = "# homelab-manager weekly summary";
 
 pub const SUMMARY: &str = r###"#!/usr/bin/env python3
 # Installed by Homelab Manager: a weekly summary to your phone / Discord.
-import calendar, json, os, shutil, sys, time, urllib.request
+import calendar, json, os, re, shutil, sys, time, urllib.request
 from collections import defaultdict
 
 NOW = time.time()
@@ -67,7 +67,7 @@ for line in lines:
     t = ts(f[0])
     if t is None:
         continue
-    game, what, who = f[1], f[2], f[3]
+    game, what, who = f[1], f[2], re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", f[3]).strip()
     if what == "join":
         first_seen.setdefault(who, t)
         if (game, who) in open_s:

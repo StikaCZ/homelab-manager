@@ -15,7 +15,7 @@ use crate::docker::is_valid_id;
 use crate::ssh;
 
 const DIR: &str = "/opt/homelab/status";
-const GEN_PATH: &str = "/opt/homelab/bin/homelab-status";
+pub(crate) const GEN_PATH: &str = "/opt/homelab/bin/homelab-status";
 const MARK: &str = "# homelab-manager status page";
 const PORT: u16 = 8099;
 
@@ -35,9 +35,9 @@ services:
       homelab.backup: "/usr/share/nginx/html"
 "#;
 
-const GENERATOR: &str = r##"#!/usr/bin/env python3
+pub(crate) const GENERATOR: &str = r##"#!/usr/bin/env python3
 # Installed by Homelab Manager: builds the public status page.
-import html, json, os, subprocess, time
+import html, json, os, re, subprocess, time
 D = "/opt/homelab/status"
 cfg = json.load(open(D + "/config.json"))
 EV = "/opt/homelab/players/events.tsv"
@@ -50,7 +50,7 @@ def online_players(c):
             if len(f) < 6 or f[1] != c:
                 continue
             seen = True
-            kind, name = f[2], f[3]
+            kind, name = f[2], re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", f[3]).strip()
             if kind in ("restart", "stop"):
                 names = []
             elif kind == "join" and name not in names:

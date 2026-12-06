@@ -205,6 +205,14 @@ export default function App() {
     }
   }, [cfg, conn.kind]);
 
+  // After an app update: refresh the scripts the app installed on the server (once per start).
+  const refreshedScripts = useRef(false);
+  useEffect(() => {
+    if (!connected || refreshedScripts.current) return;
+    refreshedScripts.current = true;
+    api.scriptsRefresh().catch(() => {});
+  }, [connected]);
+
   // Web version: tell you in the sidebar when a newer release is out.
   const [webUpdate, setWebUpdate] = useState<string | null>(null);
   useEffect(() => {
@@ -532,7 +540,7 @@ export default function App() {
                 );
               if (sec.key === "jellyfin")
                 return !disconnected && services?.some((s) => s.id === "jellyfin") && (
-                  <JellyfinStrip key="jellyfin" tick={updatedAt?.getTime() ?? 0} onAdd={inWeb ? undefined : () => openPanel("jellyfin", "media")} onConnect={() => openPanel("jellyfin", "customise")} />
+                  <JellyfinStrip key="jellyfin" tick={updatedAt?.getTime() ?? 0} onAdd={() => openPanel("jellyfin", "media")} onConnect={() => openPanel("jellyfin", "customise")} />
                 );
               return <Fragment key="servers">{renderServerCards()}</Fragment>;
             })}

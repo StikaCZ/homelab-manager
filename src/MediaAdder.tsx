@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Clapperboard, FolderOpen, Film, Tv, Upload, X } from "lucide-react";
-import { api, errorText } from "./api";
+import { api, errorText, inWeb } from "./api";
 import { bytes } from "./format";
 import type { MediaItem, MediaProgress } from "./types";
 
@@ -111,7 +111,7 @@ export function MediaAdder() {
             <button className="btn play" onClick={() => api.mediaPick(false).then(addPaths)} disabled={reading}><Upload size={14} /> Choose videos</button>
             <button className="btn" onClick={() => api.mediaPick(true).then(addPaths)} disabled={reading}><FolderOpen size={14} /> Choose a folder</button>
           </div>
-          <span className="subtle small">A whole season? Pick its folder. Subtitles next to a video (.srt) come along too.</span>
+          <span className="subtle small">A whole season? Pick its folder.{inWeb ? "" : " Subtitles next to a video (.srt) come along too."}</span>
         </div>
       ) : (
         <>
@@ -181,7 +181,7 @@ export function MediaAdder() {
           <div className="settings-actions">
             {uploading ? (
               <>
-                <span className="subtle"><span className="spinner" /> Copying to the server… keep the app open.</span>
+                <span className="subtle"><span className="spinner" /> Copying to the server… keep {inWeb ? "this page" : "the app"} open.</span>
                 <button className="btn ghost" onClick={() => api.mediaCancel()}>Stop</button>
               </>
             ) : (

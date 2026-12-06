@@ -177,6 +177,21 @@ pub fn media_guess(paths: Vec<String>) -> Vec<MediaItem> {
         .collect()
 }
 
+/// Web version: videos picked in a browser, as (id, name with any folders, size).
+/// The id stays as the item's `path`; the name is used for guessing.
+pub fn guess_named(files: Vec<(String, String, u64)>) -> Vec<MediaItem> {
+    files
+        .into_iter()
+        .filter(|(_, name, _)| VIDEO.contains(&ext_of(Path::new(name)).as_str()))
+        .map(|(id, name, size)| {
+            let (kind, title, year, season, episode) = guess(Path::new(&name));
+            // Keep the real extension visible at the end of the id (destination() reads it).
+            let path = if id.ends_with(&format!(".{}", ext_of(Path::new(&name)))) { id } else { format!("{id}/{name}") };
+            MediaItem { path, size, kind, title, year, season, episode, subs: vec![] }
+        })
+        .collect()
+}
+
 /// Safe file/folder name: no slashes or characters Windows/Jellyfin dislike.
 fn clean(s: &str) -> String {
     let s: String = s.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { ' ' } else { c }).collect();
@@ -316,22 +331,9 @@ fn rsync(src: &str, dest: &str, mut tick: impl FnMut(u8)) -> Result<(), String> 
 #[cfg(feature = "desktop")]
 #[tauri::command]
 pub async fn media_upload(app: tauri::AppHandle, items: Vec<MediaItem>) -> Result<String, String> {
-    if items.is_empty() {
-        return Err("Nothing to add.".into());
-    }
-    let plans: Vec<(bool, String)> = items.iter().map(destination).collect::<Result<_, _>>()?;
     CANCEL.store(false, Ordering::SeqCst);
-
     // 1. Folders on the server (and the shows folder in Jellyfin, first time only).
-    let cfg = crate::settings::load();
-    let home = if cfg.server_home.is_empty() { crate::settings::DEFAULT_SERVER_HOME.to_string() } else { cfg.server_home.clone() };
-    let out = ssh::run_with_input(format!("python3 - {}", quote(&home)), PREPARE.as_bytes().to_vec()).await?;
-    let info: serde_json::Value = serde_json::from_str(out.trim().lines().last().unwrap_or("{}")).map_err(|_| format!("Unexpected answer: {}", out.trim()))?;
-    let films = info["films"].as_str().ok_or("Couldn't find the films folder.")?.to_string();
-    let shows = info["shows"].as_str().ok_or("Couldn't find the shows folder.")?.to_string();
-    let full: Vec<String> = plans.iter().map(|(is_show, rel)| format!("{}/{rel}", if *is_show { &shows } else { &films })).collect();
-    let dirs: Vec<String> = full.iter().filter_map(|f| f.rsplit_once('/').map(|(d, _)| quote(d))).collect();
-    ssh::run(format!("mkdir -p -- {}", dirs.join(" "))).await?;
+    let (full, changed) = prepare(&items).await?;
 
     // 2. Copy, one file at a time.
     let app2 = app.clone();
@@ -372,8 +374,30 @@ pub async fn media_upload(app: tauri::AppHandle, items: Vec<MediaItem>) -> Resul
     .await
     .map_err(|e| format!("Internal error: {e}"))?;
     let (ok, failed) = results;
+    finish(ok, failed, changed).await
+}
 
-    // 3. Libraries + scan (needs the Jellyfin API key; without it Jellyfin finds them on its next scan).
+/// Where each item goes on the server (full paths), after making the folders.
+/// The bool says Jellyfin got a new Shows folder (and restarted once).
+pub(crate) async fn prepare(items: &[MediaItem]) -> Result<(Vec<String>, bool), String> {
+    if items.is_empty() {
+        return Err("Nothing to add.".into());
+    }
+    let plans: Vec<(bool, String)> = items.iter().map(destination).collect::<Result<_, _>>()?;
+    let cfg = crate::settings::load();
+    let home = if cfg.server_home.is_empty() { crate::settings::DEFAULT_SERVER_HOME.to_string() } else { cfg.server_home.clone() };
+    let out = ssh::run_with_input(format!("python3 - {}", quote(&home)), PREPARE.as_bytes().to_vec()).await?;
+    let info: serde_json::Value = serde_json::from_str(out.trim().lines().last().unwrap_or("{}")).map_err(|_| format!("Unexpected answer: {}", out.trim()))?;
+    let films = info["films"].as_str().ok_or("Couldn't find the films folder.")?.to_string();
+    let shows = info["shows"].as_str().ok_or("Couldn't find the shows folder.")?.to_string();
+    let full: Vec<String> = plans.iter().map(|(is_show, rel)| format!("{}/{rel}", if *is_show { &shows } else { &films })).collect();
+    let dirs: Vec<String> = full.iter().filter_map(|f| f.rsplit_once('/').map(|(d, _)| quote(d))).collect();
+    ssh::run(format!("mkdir -p -- {}", dirs.join(" "))).await?;
+    Ok((full, info["changed"].as_bool() == Some(true)))
+}
+
+/// After copying: add the libraries, ask Jellyfin to scan, and say how it went.
+pub(crate) async fn finish(ok: usize, failed: Vec<String>, changed: bool) -> Result<String, String> {
     let mut note = String::new();
     if ok > 0 {
         let libs = json!({ "libraries": [
@@ -386,7 +410,7 @@ pub async fn media_upload(app: tauri::AppHandle, items: Vec<MediaItem>) -> Resul
             Err(e) => note = format!(" (Couldn't ask Jellyfin to scan: {e})"),
         }
     }
-    let shows_added = if info["changed"].as_bool() == Some(true) { " Jellyfin got a new Shows folder and restarted once." } else { "" };
+    let shows_added = if changed { " Jellyfin got a new Shows folder and restarted once." } else { "" };
     if failed.is_empty() {
         Ok(format!("Added {ok} file{} to Jellyfin.{shows_added}{note}", if ok == 1 { "" } else { "s" }))
     } else if ok > 0 {

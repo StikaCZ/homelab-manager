@@ -14,12 +14,12 @@ use serde::Serialize;
 use crate::docker::is_valid_id;
 use crate::ssh;
 
-const SCRIPT_PATH: &str = "/opt/homelab/bin/homelab-players";
+pub(crate) const SCRIPT_PATH: &str = "/opt/homelab/bin/homelab-players";
 const EVENTS: &str = "/opt/homelab/players/events.tsv";
 const MARK: &str = "# homelab-manager players";
 
 /// The recorder. Plain Python; no Rust formatting inside.
-const RECORDER: &str = r##"#!/usr/bin/env python3
+pub(crate) const RECORDER: &str = r##"#!/usr/bin/env python3
 # Installed by Homelab Manager: records players joining and leaving the game servers.
 import calendar, fcntl, json, os, re, subprocess, time, urllib.request
 
@@ -43,8 +43,11 @@ TM_OUT = re.compile(r"^[:\s]*(.+?) has left\.")
 RU_IN = re.compile(r"([\d.]+):\d+/(\d{17})/(.+?) joined \[")
 RU_OUT = re.compile(r"([\d.]+):\d+/(\d{17})/(.+?) disconnecting")
 
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07")
+
 def clean(v):
-    return re.sub(r"[\t\r\n]", " ", v or "").strip()[:40]
+    # Terraria's console colours its text: drop those codes so names are just names.
+    return re.sub(r"[\t\r\n]", " ", ANSI.sub("", v or "")).strip()[:40]
 
 def sh(args):
     p = subprocess.run(args, capture_output=True, text=True, errors="replace")
@@ -275,7 +278,9 @@ fn build(events: &str, running: bool, now: &str) -> Vec<PlayerStats> {
         if f.len() < 6 {
             continue;
         }
-        let (t, kind, name, ip, sid) = (f[0], f[2], f[3], f[4], f[5]);
+        let (t, kind, ip, sid) = (f[0], f[2], f[4], f[5]);
+        let name = strip_ansi(f[3]);
+        let name = name.as_str();
         match kind {
             "restart" | "stop" => {
                 for (key, o) in open.drain().collect::<Vec<_>>() {
@@ -418,8 +423,35 @@ pub async fn join_notify_set(config: JoinNotify) -> Result<(), String> {
     Ok(())
 }
 
+/// Drop terminal colour codes ("\x1b[39;49m") that Terraria's console puts around names.
+fn strip_ansi(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut it = s.chars().peekable();
+    while let Some(c) = it.next() {
+        if c == '\x1b' {
+            if it.peek() == Some(&'[') {
+                it.next();
+                for d in it.by_ref() {
+                    if d.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        out.push(c);
+    }
+    out.trim().to_string()
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn strips_colour_codes() {
+        assert_eq!(super::strip_ansi("\x1b[39;49mERYK"), "ERYK");
+        assert_eq!(super::strip_ansi("Steve"), "Steve");
+    }
+
     use super::*;
 
     #[test]

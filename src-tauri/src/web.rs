@@ -250,6 +250,100 @@ async fn update_run() -> Result<Value, String> {
     Ok(json!({ "started": true }))
 }
 
+// ------------------------------------------------------- films & shows upload
+//
+// 1. media_web_plan: the browser says what it will send; we make the folders on
+//    the server and hand back one ticket per file (so the page never names paths).
+// 2. POST /api/upload/media?ticket=…: the file, streamed straight into
+//    `ssh … cat > file` on the server, so even a 50 GB film never sits in memory.
+// 3. media_web_finish: Jellyfin libraries + scan, like the desktop app.
+
+static TICKETS: Mutex<Option<HashMap<String, (String, Instant)>>> = Mutex::new(None);
+
+async fn media_plan(items: Vec<crate::media::MediaItem>) -> Result<Value, String> {
+    let (paths, changed) = crate::media::prepare(&items).await?;
+    let mut t = TICKETS.lock().unwrap();
+    let map = t.get_or_insert_with(HashMap::new);
+    map.retain(|_, (_, at)| at.elapsed() < Duration::from_secs(24 * 3600));
+    let tickets: Vec<String> = paths
+        .into_iter()
+        .map(|p| {
+            let id = new_token();
+            map.insert(id.clone(), (p, Instant::now()));
+            id
+        })
+        .collect();
+    Ok(json!({ "tickets": tickets, "changed": changed }))
+}
+
+fn sh_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+async fn upload_media(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>,
+    body: axum::body::Body,
+) -> Response {
+    use futures_util::StreamExt;
+    use tokio::io::AsyncWriteExt;
+    if !logged_in(&state, &headers) {
+        return err(StatusCode::UNAUTHORIZED, "Please log in again.");
+    }
+    let Some(dest) = q.get("ticket").and_then(|t| TICKETS.lock().unwrap().as_mut().and_then(|m| m.remove(t))).map(|(p, _)| p) else {
+        return err(StatusCode::BAD_REQUEST, "That upload wasn't prepared. Try again.");
+    };
+    let part = format!("{dest}.part");
+    let remote = format!("cat > {} && mv -f {} {}", sh_quote(&part), sh_quote(&part), sh_quote(&dest));
+    let mut child = match tokio::process::Command::new("ssh")
+        .args(crate::ssh::identity_args())
+        .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "StrictHostKeyChecking=accept-new"])
+        .arg(crate::ssh::host())
+        .arg(&remote)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(e) => return err(StatusCode::INTERNAL_SERVER_ERROR, format!("Couldn't run ssh: {e}")),
+    };
+    let mut stdin = child.stdin.take().expect("piped");
+    let mut stream = body.into_data_stream();
+    let mut failed: Option<String> = None;
+    while let Some(chunk) = stream.next().await {
+        match chunk {
+            Ok(bytes) => {
+                if let Err(e) = stdin.write_all(&bytes).await {
+                    failed = Some(format!("The server stopped taking the file: {e}"));
+                    break;
+                }
+            }
+            Err(_) => {
+                failed = Some("The upload was stopped.".into());
+                break;
+            }
+        }
+    }
+    if let Some(msg) = failed {
+        let _ = child.kill().await;
+        let _ = crate::ssh::run(format!("rm -f {}", sh_quote(&part))).await;
+        return err(StatusCode::INTERNAL_SERVER_ERROR, msg);
+    }
+    drop(stdin); // end of file: cat finishes, then the rename
+    match child.wait_with_output().await {
+        Ok(out) if out.status.success() => Json(json!({ "ok": true })).into_response(),
+        Ok(out) => {
+            let e = String::from_utf8_lossy(&out.stderr);
+            let msg = if e.contains("No space left") { "The server's disk is full.".to_string() } else { e.lines().last().unwrap_or("Copying failed.").to_string() };
+            err(StatusCode::INTERNAL_SERVER_ERROR, msg)
+        }
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
 /// One named argument (the browser sends them camelCased, like the desktop app).
 fn arg<T: DeserializeOwned>(a: &Value, key: &str) -> Result<T, String> {
     serde_json::from_value(a.get(key).cloned().unwrap_or(Value::Null)).map_err(|e| format!("Bad value for {key}: {e}"))
@@ -358,6 +452,10 @@ async fn dispatch(name: &str, a: Value) -> Result<Value, String> {
         "summary_send_now" => res(crate::weekly::summary_send_now(arg(&a, "config")?).await),
         "router_status" => res(crate::upnp::router_status(arg(&a, "id")?).await),
         "router_set" => res(crate::upnp::router_set(arg(&a, "id")?, arg(&a, "on")?).await),
+        "media_guess_names" => ok(crate::media::guess_named(arg(&a, "files")?)),
+        "media_web_plan" => res(media_plan(arg(&a, "items")?).await),
+        "media_web_finish" => res(crate::media::finish(arg(&a, "ok")?, arg(&a, "failed")?, arg(&a, "changed")?).await),
+        "scripts_refresh" => res(crate::scripts::scripts_refresh().await),
         "ui_set" => res(crate::settings::ui_set(arg(&a, "ui")?)),
         "adopt_scan" => res(crate::adopt::adopt_scan().await),
         "adopt_run" => res(crate::adopt::adopt_run(arg(&a, "project")?).await),
@@ -378,6 +476,7 @@ pub async fn serve() {
         .route("/api/auth/logout", post(auth_logout))
         .route("/api/cmd/{name}", post(cmd).layer(DefaultBodyLimit::max(4 * 1024 * 1024)))
         .route("/api/upload/mc_upload_mod", post(upload_mod).layer(DefaultBodyLimit::max(200 * 1024 * 1024)))
+        .route("/api/upload/media", post(upload_media).layer(DefaultBodyLimit::disable()))
         .fallback_service(pages)
         .with_state(state);
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await.expect("Couldn't open the web port");

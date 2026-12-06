@@ -104,7 +104,6 @@ export function JoinBox({ service }: { service: Service }) {
       <p className="small subtle">{j.how.replace("{addr}", "the address below")}</p>
       <JoinRow label="At home" hint="Same Wi-Fi / network as the server" addr={lan} />
       {ts && <JoinRow label="Tailscale" hint="Friends you've shared the server with in Tailscale" addr={ts} />}
-      {tunnelError && <p className="small fail-text">{tunnelError}</p>}
       {tunnel?.state === "on" && tunnel.address && !editing ? (
         <div className="join-row">
           <span className="join-label" title="Anyone on the internet, through playit.gg">Internet</span>
@@ -158,6 +157,7 @@ export function JoinBox({ service }: { service: Service }) {
           <button className="btn small ghost" onClick={() => { setDraft(""); setEditing(true); }}>Add address by hand</button>
         </div>
       )}
+      {tunnelError && <p className="small fail-text join-error">Make it public (playit.gg): {tunnelError}</p>}
       <RouterRow id={service.id} lanIp={lanIp} />
     </section>
   );

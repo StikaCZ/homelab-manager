@@ -70,8 +70,8 @@ volumes:
 3. Enter the server as `user@address` (its home network address, not `localhost`).
 
 When a new version is released, the web version says so in its sidebar: **Settings → Update** pulls it and restarts by itself (or run `docker compose pull && docker compose up -d`). Keep port 8080 to your home
-network or Tailscale; don't make it public. Not in the web version yet: dragging films
-onto the app (use Jellyfin's own upload or a shared folder) and the "Update the app" button.
+network or Tailscale; don't make it public. Films and shows can be dropped onto the web version too (Jellyfin → Add films & shows); subtitles
+only come along in the desktop app.
 
 ## First start
 

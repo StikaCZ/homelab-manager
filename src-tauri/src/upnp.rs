@@ -11,10 +11,10 @@ use serde::{Deserialize, Serialize};
 use crate::docker::is_valid_id;
 use crate::ssh;
 
-const SCRIPT_PATH: &str = "/opt/homelab/bin/homelab-upnp";
+pub(crate) const SCRIPT_PATH: &str = "/opt/homelab/bin/homelab-upnp";
 const MARK: &str = "# homelab-manager upnp";
 
-const SCRIPT: &str = r###"#!/usr/bin/env python3
+pub(crate) const SCRIPT: &str = r###"#!/usr/bin/env python3
 # Installed by Homelab Manager: opens game ports on your router (UPnP), renewed every 30 minutes.
 import json, os, re, socket, sys, urllib.error, urllib.parse, urllib.request
 from xml.etree import ElementTree as ET
