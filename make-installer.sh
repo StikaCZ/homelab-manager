@@ -15,6 +15,8 @@ command -v npm >/dev/null || { echo "npm wasn't found. Run this in your normal t
 
 npm install --no-audit --no-fund --loglevel=error
 echo "Building installers (several minutes; the AppImage step downloads its tools the first time)…"
+# Old versions stay in the bundle folders, so clear them first.
+rm -f src-tauri/target/release/bundle/appimage/*.AppImage src-tauri/target/release/bundle/deb/*.deb
 # NO_STRIP: the AppImage tool's 'strip' is too old for Arch/CachyOS libraries and would fail.
 NO_STRIP=true npx tauri build --bundles appimage,deb
 
