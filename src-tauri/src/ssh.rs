@@ -129,7 +129,15 @@ fn sock_from_keychain(text: &str) -> Option<PathBuf> {
 
 /// Turn ssh/docker errors into something a human can act on.
 fn explain(stderr: &str) -> String {
-    let s = stderr.trim();
+    // Drop banner art and noise ("-----", "@@@@", known-hosts notices) so the real error shows.
+    let kept: Vec<&str> = stderr
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.chars().any(|c| c.is_alphanumeric()) && !l.starts_with("Warning: Permanently added"))
+        .collect();
+    let joined = kept.join("\n");
+    let s = joined.as_str();
+    let lower = s.to_lowercase();
     if s.contains("Permission denied (publickey") {
         format!("Your SSH key isn't unlocked yet. Open a terminal, run `ssh {} true` once and enter your key's passphrase, then click Try again.", host())
     } else if ["timed out", "No route to host", "Connection refused", "Could not resolve"]
@@ -137,8 +145,12 @@ fn explain(stderr: &str) -> String {
         .any(|m| s.contains(m))
     {
         format!("Can't reach the server ({}). Is it switched on and on the network?", host())
-    } else if s.contains("permission denied while trying to connect to the docker") {
-        "Connected, but your user can't use Docker on the server (not in the docker group).".into()
+    } else if lower.contains("permission denied while trying to connect to the docker") || lower.contains("docker.sock: connect: permission denied") {
+        format!("Connected, but your user can't use Docker on the server yet. On the server, run: sudo usermod -aG docker $(whoami) and then click Try again. ({})", host())
+    } else if lower.contains("cannot connect to the docker daemon") || lower.contains("is the docker daemon running") {
+        "Connected, but Docker isn't running on the server. On the server, run: sudo systemctl enable --now docker".into()
+    } else if lower.contains("docker: command not found") || lower.contains("docker: not found") {
+        "Connected, but Docker isn't installed on the server.".into()
     } else if s.is_empty() {
         "The command failed without saying why.".into()
     } else {
@@ -150,6 +162,13 @@ fn explain(stderr: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn explain_skips_banners() {
+        let e = super::explain("--------------------\nWelcome\n--------------------\npermission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock\n");
+        assert!(e.contains("can't use Docker"), "{e}");
+        assert!(!super::explain("@@@@@@@@\nsomething broke\n--------").contains("@@"));
+    }
+
     use super::{explain, sock_from_keychain};
     use std::path::PathBuf;
 
