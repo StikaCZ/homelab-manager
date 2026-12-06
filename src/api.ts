@@ -1,5 +1,5 @@
 import type { UiPrefs } from "./ui";
-import type { Action, AlertChecks, AlertsStatus, AppKey, BlockedIp, StatusConfig, StatusInfo, AppSettings, SetupCheck, JellyfinStatus, PlayerHistory, Backup, CatalogTemplate, DiskReport, Schedule, ServerProbe, LastCopy, OffsiteStatus, GameSettings, NewWorld, ConnectionInfo, McInfo, McMod, NightlyStatus, PlayersSnapshot, RustPlugin, Service, Stats, TmodMod, VersionInfo, WorkshopItem, AppUpdateInfo, HealthIssue, PublicStatus, MediaItem, MediaProgress, JfDashboard, JoinNotify, JoinNotifyStatus, SummaryConfig, SummaryStatus, AutoUpdateConfig, AutoUpdateStatus, SecurityReport, AdoptCandidate, WebUpdateInfo, RouterStatus } from "./types";
+import type { Action, AlertChecks, AlertsStatus, AppKey, BlockedIp, StatusConfig, StatusInfo, AppSettings, SetupCheck, JellyfinStatus, PlayerHistory, Backup, CatalogTemplate, DiskReport, Schedule, ServerProbe, LastCopy, OffsiteStatus, GameSettings, NewWorld, ConnectionInfo, McInfo, McMod, NightlyStatus, PlayersSnapshot, RustPlugin, Service, Stats, TmodMod, VersionInfo, WorkshopItem, AppUpdateInfo, HealthIssue, PublicStatus, MediaItem, MediaProgress, JfDashboard, JoinNotify, JoinNotifyStatus, SummaryConfig, SummaryStatus, AutoUpdateConfig, AutoUpdateStatus, SecurityReport, AdoptCandidate, WebUpdateInfo, RouterStatus, GameMap } from "./types";
 
 /** True inside the Tauri window; false in a plain browser (design preview). */
 export const inTauri = "__TAURI_INTERNALS__" in window;
@@ -158,6 +158,8 @@ export interface Api {
   playersAction(game: string, action: string, id: string, name: string, reason: string): Promise<string>;
   /** Admin tools (make admin, game mode, say, time, weather, console…). */
   playersTool(game: string, tool: string, id: string, name: string, text: string): Promise<string>;
+  /** Map tab: seed, map picture and links for a game. */
+  gameMap(id: string): Promise<GameMap>;
   openUrl(url: string): Promise<void>;
 }
 
@@ -288,6 +290,7 @@ const real: Api = {
   versionsSwitch: (id, version) => invoke("versions_switch", { id, version }),
   playersAction: (game, action, id, name, reason) => invoke("players_action", { game, action, id, name, reason }),
   playersTool: (game, tool, id, name, text) => invoke("players_tool", { game, tool, id, name, text }),
+  gameMap: (id) => invoke("game_map", { id }),
   mcUploadMod: async (file) => {
     const core = await import("@tauri-apps/api/core");
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -1027,6 +1030,12 @@ const mock: Api = {
       actions: game === "minecraft" ? ["kick", "ban", "unban", "whitelist_add", "whitelist_remove"] : game === "rust" ? ["kick", "ban", "unban"] : ["kick", "ban"],
       notes: game === "terraria" ? ["The console pipe isn't set up yet, so the live list and kick/ban can't work. See \"Terraria console\" in the README (one restart)."] : [],
     };
+  },
+  async gameMap(id) {
+    await sleep(600);
+    if (id === "rust") return { seed: "12345", size: "2000", version: null, world: null, image: null, links: [{ label: "Open on RustMaps", url: "https://rustmaps.com/map/2000_12345" }], note: "The map picture appears once the server has finished starting (it uploads it to Facepunch)." };
+    if (id === "terraria") return { seed: null, size: "Large", version: null, world: "Survival", image: null, links: [{ label: "Get TEdit", url: "https://www.binaryconstruct.com/tedit/" }], note: "Terraria doesn't publish a map picture." };
+    return { seed: "-4172144997902289642", size: null, version: "1.21.1", world: "world", image: null, links: [{ label: "Seed map (Chunkbase)", url: "https://www.chunkbase.com/apps/seed-map#seed=-4172144997902289642&platform=java_1_21&dimension=overworld" }, { label: "Find structures (Chunkbase)", url: "https://www.chunkbase.com/apps/village-finder#seed=-4172144997902289642&platform=java_1_21" }], note: "The seed map shows how the world was generated: biomes, villages, strongholds, temples." };
   },
   async playersTool(_game, tool, _id, name, text) {
     await sleep(500);

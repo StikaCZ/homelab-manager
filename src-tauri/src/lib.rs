@@ -13,6 +13,7 @@ mod history;
 mod ipban;
 mod jellyfin;
 mod maintenance;
+mod map;
 mod media;
 mod mods;
 mod nightly;
@@ -95,6 +96,7 @@ pub fn run() {
             players::players_snapshot,
             players::players_action,
             players::players_tool,
+            map::game_map,
             history::players_history,
             history::players_tracking_enable,
             history::join_notify_get,

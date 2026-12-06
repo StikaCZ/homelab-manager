@@ -1,8 +1,9 @@
 import { useEffect, type ReactNode } from "react";
-import { Archive, Globe, Plug, Puzzle, ScrollText, Sparkles, Users, Clapperboard } from "lucide-react";
+import { Archive, Globe, Plug, Puzzle, ScrollText, Sparkles, Users, Clapperboard, Map as MapIcon } from "lucide-react";
 import { BackupsView } from "./BackupsView";
 import { GameSettingsView } from "./GameSettingsView";
 import { MediaAdder } from "./MediaAdder";
+import { MapView } from "./MapView";
 import { JellyfinView } from "./JellyfinView";
 import { LogsView } from "./LogsView";
 import { ModsView } from "./ModsView";
@@ -14,7 +15,10 @@ import { TmodView } from "./TmodView";
 import { api } from "./api";
 import type { Action, Job, Service } from "./types";
 
-export type PanelTab = "overview" | "players" | "settings" | "customise" | "media" | "mods" | "logs" | "maintenance";
+export type PanelTab = "overview" | "players" | "settings" | "customise" | "media" | "mods" | "logs" | "maintenance" | "map";
+
+/** Games with a Map tab. */
+const HAS_MAP = new Set(["minecraft", "paper", "modpack", "rust", "terraria"]);
 
 /** Services with a mod manager. */
 export const HAS_MODS = new Set(["minecraft", "terraria", "rust"]);
@@ -43,8 +47,9 @@ export function ServicePanel(p: Props) {
   const hasMods = HAS_MODS.has(service.id);
   const hasPlayers = HAS_PLAYERS.has(service.id);
   const isJellyfin = service.id === "jellyfin";
+  const hasMap = HAS_MAP.has(service.id);
   const current: PanelTab =
-    (tab === "mods" && !hasMods) || ((tab === "players" || tab === "settings") && !hasPlayers) || ((tab === "customise" || tab === "media") && !isJellyfin) ? "overview" : tab;
+    (tab === "mods" && !hasMods) || ((tab === "players" || tab === "settings") && !hasPlayers) || ((tab === "customise" || tab === "media") && !isJellyfin) || (tab === "map" && !hasMap) ? "overview" : tab;
   const art = ART[service.id] ?? DEFAULT_ART;
 
   // Esc closes, unless a child (e.g. the log search) already handled it.
@@ -75,6 +80,7 @@ export function ServicePanel(p: Props) {
           {isJellyfin && <TabButton active={current === "media"} onClick={() => onTab("media")}><Clapperboard size={14} /> Add films &amp; shows</TabButton>}
           {isJellyfin && <TabButton active={current === "customise"} onClick={() => onTab("customise")}><Sparkles size={14} /> Customise</TabButton>}
           {hasPlayers && <TabButton active={current === "settings"} onClick={() => onTab("settings")}><Globe size={14} /> World</TabButton>}
+          {hasMap && <TabButton active={current === "map"} onClick={() => onTab("map")}><MapIcon size={14} /> Map</TabButton>}
           {hasMods && <TabButton active={current === "mods"} onClick={() => onTab("mods")}>{service.id === "rust" ? <><Plug size={14} /> Plugins</> : <><Puzzle size={14} /> Mods</>}</TabButton>}
           <TabButton active={current === "logs"} onClick={() => onTab("logs")}><ScrollText size={14} /> Logs</TabButton>
           <TabButton active={current === "maintenance"} onClick={() => onTab("maintenance")}>
@@ -86,6 +92,8 @@ export function ServicePanel(p: Props) {
           <OverviewView service={service} busy={busy} usage={p.usage} hasPlayers={hasPlayers} hasMods={hasMods} onAction={p.onAction} onOpen={p.onOpen} onTab={onTab} onRemove={p.onRemove} />
         ) : current === "logs" ? (
           <LogsView service={service} />
+        ) : current === "map" ? (
+          <MapView service={service} />
         ) : current === "customise" ? (
           <JellyfinView />
         ) : current === "media" ? (

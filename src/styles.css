@@ -1208,3 +1208,13 @@ code { background: var(--bg); border: 1px solid var(--border); color: var(--text
 .admin-buttons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .small-select { width: auto; padding: 4px 8px; font-size: 12px; }
 .console-reply { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); font-size: 12px; white-space: pre-wrap; max-height: 240px; overflow: auto; cursor: pointer; }
+
+/* Map tab */
+.map-view { display: flex; flex-direction: column; gap: 14px; }
+.map-picture { padding: 0; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--bg); cursor: zoom-in; align-self: flex-start; max-width: 100%; }
+.map-picture img { display: block; width: min(560px, 100%); height: auto; }
+.map-placeholder { display: grid; place-items: center; height: 120px; border: 1px dashed var(--border-strong); border-radius: 12px; color: var(--muted); }
+.map-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin: 0; }
+.map-facts div { display: flex; flex-direction: column; gap: 4px; }
+.map-facts dt { font-size: 12px; color: var(--muted); }
+.map-facts dd { margin: 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

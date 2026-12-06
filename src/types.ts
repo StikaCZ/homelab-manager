@@ -483,3 +483,14 @@ export interface RouterStatus {
   detail?: string | null;
   behindCgnat?: boolean;
 }
+
+/** Map tab: a game's world. */
+export interface GameMap {
+  seed: string | null;
+  size: string | null;
+  version: string | null;
+  world: string | null;
+  image: string | null;
+  links: { label: string; url: string }[];
+  note: string | null;
+}
