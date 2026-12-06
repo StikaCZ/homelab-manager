@@ -107,12 +107,16 @@ fn check_blocking(host: &str, use_app_key: bool) -> SetupCheck {
             let err = String::from_utf8_lossy(&o.stderr);
             c.error = Some(if err.contains("Permission denied") {
                 if use_app_key {
-                    "The server doesn't accept the app's key yet: run the command in step 2 once, then check again.".into()
+                    format!("The server doesn't accept the app's key yet. Run the command in step 2 on the server, logged in as {} (check with: whoami), then check again.", host.split('@').next().filter(|_| host.contains('@')).unwrap_or("the user you typed here"))
                 } else {
                     "The server refused your SSH key (or it's locked). Run `ssh-add` in a terminal, or use the app's own key instead.".into()
                 }
-            } else if err.contains("Could not resolve") || err.contains("timed out") || err.contains("No route") || err.contains("Connection refused") {
-                "Can't reach that address. Check it's right, the server is on, and SSH is running on it.".into()
+            } else if err.contains("Connection refused") {
+                "The server is there, but SSH isn't running on it. On the server, run: sudo systemctl enable --now ssh (Raspberry Pi OS has it switched off at first).".into()
+            } else if err.contains("Could not resolve") {
+                "That name isn't known here. Use the server's IP address instead (find it on the server with: hostname -I). Names ending in .local often don't work.".into()
+            } else if err.contains("timed out") || err.contains("No route") {
+                "Can't reach that address. Check the IP is right, the server is on, and it's on the same network.".into()
             } else {
                 err.lines().last().unwrap_or("Connection failed.").to_string()
             });

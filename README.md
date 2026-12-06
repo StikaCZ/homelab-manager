@@ -46,15 +46,25 @@ Pick **one**.
 
 ### Option B: Web version (any computer or phone)
 
-Runs in Docker on your server (Intel/AMD or ARM, Docker picks the right one), and you open it in a browser. On the server, run:
+Runs in Docker on your server (Intel/AMD or ARM), and you open it in a browser.
+**On the server**, logged in as your normal user, run this one command:
 
 ```bash
-mkdir -p ~/homelab-manager && cd ~/homelab-manager && curl -fsSLo compose.yaml https://raw.githubusercontent.com/StikaCZ/homelab-manager/main/docker/compose.yaml && docker compose up -d
+curl -fsSL https://raw.githubusercontent.com/StikaCZ/homelab-manager/main/docker/install.sh | bash
 ```
 
-Then open **`http://<your server's address>:8080`** and choose a password.
+It sets up everything for you (Docker if it's missing, SSH, the app's own login key), then prints the
+address to open, like `http://192.168.1.30:8080`. Open it and choose a password. That's it: no setup steps.
 
-> Keep port 8080 to your home network (or Tailscale). Don't put it on the internet: this page controls your server.
+> Keep that port to your home network (or Tailscale). Don't put it on the internet: this page controls your server.
+
+<details>
+<summary>Or set it up by hand</summary>
+
+Save [this compose file](https://raw.githubusercontent.com/StikaCZ/homelab-manager/main/docker/compose.yaml)
+on the server, run `docker compose up -d`, open `http://<server>:8080`, choose a password, and follow
+the setup: pick **A key just for this app** and run the command it shows **on the server**.
+</details>
 
 ---
 
@@ -96,6 +106,7 @@ Already have servers made with Docker Compose (Dockge, Portainer…)? **Add serv
 
 - **Desktop app:** download the new version from [Releases](https://github.com/StikaCZ/homelab-manager/releases/latest) and install it the same way.
 - **Web version:** when there's a new version, the sidebar says so. Press **Update** and it restarts by itself.
+  (Running the install command again also updates it, and keeps your settings.)
 
 ---
 

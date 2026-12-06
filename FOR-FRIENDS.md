@@ -13,8 +13,10 @@ without typing commands.
 - **Ubuntu, Debian, Mint, Pop!_OS:** `sudo apt install ./Homelab*.deb`, then open it from your app menu.
 - **Any other Linux:** right-click the `.AppImage` → Properties → allow running as a program, then double-click it.
 
-Not on Linux? Use the web version instead. See the "Web version" part of
-https://github.com/StikaCZ/homelab-manager
+Not on Linux, or want it in a browser? On your server, run this one command, then open the
+address it prints:
+
+    curl -fsSL https://raw.githubusercontent.com/StikaCZ/homelab-manager/main/docker/install.sh | bash
 
 ## First start
 
