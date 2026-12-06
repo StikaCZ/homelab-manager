@@ -1,5 +1,5 @@
 import type { UiPrefs } from "./ui";
-import type { Action, AlertChecks, AlertsStatus, AppKey, BlockedIp, StatusConfig, StatusInfo, AppSettings, SetupCheck, JellyfinStatus, PlayerHistory, Backup, CatalogTemplate, DiskReport, Schedule, ServerProbe, LastCopy, OffsiteStatus, GameSettings, NewWorld, ConnectionInfo, McInfo, McMod, NightlyStatus, PlayersSnapshot, RustPlugin, Service, Stats, TmodMod, VersionInfo, WorkshopItem, AppUpdateInfo, HealthIssue, PublicStatus, MediaItem, MediaProgress, JfDashboard, JoinNotify, JoinNotifyStatus, SummaryConfig, SummaryStatus, AutoUpdateConfig, AutoUpdateStatus, SecurityReport, AdoptCandidate, WebUpdateInfo } from "./types";
+import type { Action, AlertChecks, AlertsStatus, AppKey, BlockedIp, StatusConfig, StatusInfo, AppSettings, SetupCheck, JellyfinStatus, PlayerHistory, Backup, CatalogTemplate, DiskReport, Schedule, ServerProbe, LastCopy, OffsiteStatus, GameSettings, NewWorld, ConnectionInfo, McInfo, McMod, NightlyStatus, PlayersSnapshot, RustPlugin, Service, Stats, TmodMod, VersionInfo, WorkshopItem, AppUpdateInfo, HealthIssue, PublicStatus, MediaItem, MediaProgress, JfDashboard, JoinNotify, JoinNotifyStatus, SummaryConfig, SummaryStatus, AutoUpdateConfig, AutoUpdateStatus, SecurityReport, AdoptCandidate, WebUpdateInfo, RouterStatus } from "./types";
 
 /** True inside the Tauri window; false in a plain browser (design preview). */
 export const inTauri = "__TAURI_INTERNALS__" in window;
@@ -70,6 +70,9 @@ export interface Api {
   mediaCancel(): Promise<void>;
   publicStatus(id: string): Promise<PublicStatus>;
   publicSet(id: string, on: boolean): Promise<PublicStatus>;
+  /** "Open on my router" (UPnP port forwarding). */
+  routerStatus(id: string): Promise<RouterStatus>;
+  routerSet(id: string, on: boolean): Promise<RouterStatus>;
   appUpdate(): Promise<string>;
   appRestart(): Promise<void>;
   listServices(): Promise<Service[]>;
@@ -196,6 +199,8 @@ const real: Api = {
   mediaCancel: () => invoke("media_cancel"),
   publicStatus: (id) => invoke("public_status", { id }),
   publicSet: (id, on) => invoke("public_set", { id, on }),
+  routerStatus: (id) => invoke("router_status", { id }),
+  routerSet: (id, on) => invoke("router_set", { id, on }),
   appUpdate: () => invoke("app_update"),
   appRestart: () => invoke("app_restart"),
   listServices: () => invoke("list_services"),
@@ -418,6 +423,8 @@ const mockAdopt: AdoptCandidate[] = [
   { project: "media", dir: "/home/you/media", file: "docker-compose.yml", running: 0, containers: [], problems: ["it uses folders outside its own (../), which would break when moved"], needsSudo: false, sudoCommand: null },
 ];
 
+const mockRouter: Record<string, RouterStatus> = {};
+
 const mock: Api = {
   async mediaPick(folders) {
     await sleep(300);
@@ -546,6 +553,15 @@ const mock: Api = {
   async publicStatus(id) {
     await sleep(500);
     return mockPublic[id] ?? { state: "off" };
+  },
+  async routerStatus(id) {
+    await sleep(900);
+    return mockRouter[id] ?? { state: "off" };
+  },
+  async routerSet(id, on) {
+    await sleep(1800);
+    mockRouter[id] = on ? { state: "on", address: "82.17.0.10:28015" } : { state: "off" };
+    return mockRouter[id];
   },
   async publicSet(id, on) {
     await sleep(2500);

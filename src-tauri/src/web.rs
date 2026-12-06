@@ -356,6 +356,8 @@ async fn dispatch(name: &str, a: Value) -> Result<Value, String> {
         "summary_get" => res(crate::weekly::summary_get().await),
         "summary_set" => res(crate::weekly::summary_set(arg(&a, "config")?).await),
         "summary_send_now" => res(crate::weekly::summary_send_now(arg(&a, "config")?).await),
+        "router_status" => res(crate::upnp::router_status(arg(&a, "id")?).await),
+        "router_set" => res(crate::upnp::router_set(arg(&a, "id")?, arg(&a, "on")?).await),
         "ui_set" => res(crate::settings::ui_set(arg(&a, "ui")?)),
         "adopt_scan" => res(crate::adopt::adopt_scan().await),
         "adopt_run" => res(crate::adopt::adopt_run(arg(&a, "project")?).await),

@@ -13,7 +13,7 @@ use crate::ssh;
 
 /// Local port, protocol, port count and playit's tunnel type for each game.
 /// Ports are the host ports from each compose file (the agent uses host networking).
-fn game(id: &str) -> Option<(u16, &'static str, u16, Option<&'static str>)> {
+pub(crate) fn game(id: &str) -> Option<(u16, &'static str, u16, Option<&'static str>)> {
     Some(match id {
         "minecraft" => (25567, "tcp", 1, Some("minecraft-java")),
         "paper" => (25565, "tcp", 1, Some("minecraft-java")),
@@ -55,6 +55,7 @@ FRIENDLY = {
     "AgentNotFound": "playit.gg doesn't know this agent. Check the playit server is running and its key is right.",
     "AgentVersionTooOld": "The playit agent is out of date. Update it from its card (Backups & updates).",
     "InvalidAgentKey": "playit.gg rejected the secret key. Re-add the playit server with a fresh key.",
+    "NotAllowedWithReadOnly": "Your playit key can run tunnels but not create them (newer playit keys work like that). Make it once on playit.gg: your agent, then New Tunnel, then UDP or TCP to 127.0.0.1 and this game's port, named homelab-<server name>. Then press Check again here.",
 }
 
 def api(path, body):

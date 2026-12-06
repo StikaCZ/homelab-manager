@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Globe } from "lucide-react";
+import { Globe, Router } from "lucide-react";
 import { api, errorText, copyText } from "./api";
 import { addresses } from "./appSettings";
-import type { PublicStatus, Service } from "./types";
+import type { PublicStatus, RouterStatus, Service } from "./types";
 
 interface JoinInfo {
   /** Port on the home network. */
@@ -158,7 +158,75 @@ export function JoinBox({ service }: { service: Service }) {
           <button className="btn small ghost" onClick={() => { setDraft(""); setEditing(true); }}>Add address by hand</button>
         </div>
       )}
+      <RouterRow id={service.id} lanIp={lanIp} />
     </section>
+  );
+}
+
+/** "Your IP": forward this game's ports on the home router automatically (UPnP). */
+function RouterRow({ id, lanIp }: { id: string; lanIp: string }) {
+  const [st, setSt] = useState<RouterStatus | null>(null);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const j = JOIN[id];
+
+  useEffect(() => {
+    api.routerStatus(id).then(setSt).catch(() => setSt({ state: "unsupported" }));
+  }, [id]);
+  useEffect(() => {
+    if (!confirmClose) return;
+    const t = setTimeout(() => setConfirmClose(false), 4000);
+    return () => clearTimeout(t);
+  }, [confirmClose]);
+
+  async function set(on: boolean) {
+    setWorking(true);
+    setError(null);
+    setConfirmClose(false);
+    try {
+      setSt(await api.routerSet(id, on));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  if (!st || st.state === "unsupported" || !j) return null;
+  return (
+    <>
+      {error && <p className="small fail-text">{error}</p>}
+      {st.state === "on" && st.address ? (
+        <div className="join-row">
+          <span className="join-label" title="Your home's public IP, forwarded on your router">Your IP</span>
+          <code className="join-addr">{st.address}</code>
+          <CopyButton text={st.address} />
+          <button className={`btn small ${confirmClose ? "danger" : "ghost"}`} disabled={working} onClick={() => (confirmClose ? set(false) : setConfirmClose(true))}>
+            {working ? <span className="spinner" /> : confirmClose ? "Really close it?" : "Close on router"}
+          </button>
+        </div>
+      ) : (
+        <div className="join-row muted">
+          <span className="join-label">Your IP</span>
+          <span className="small subtle">
+            {st.state === "no-upnp" ? (
+              <>Your router didn't answer. Turn on <strong>UPnP</strong> in its settings (Virgin Media: 192.168.0.1 → Advanced settings → Security → UPnP), then try again. Or forward port <strong>{j.lan}</strong> to {lanIp} by hand.</>
+            ) : st.state === "refused" ? (
+              <>Your router said no{st.detail ? ` (${st.detail})` : ""}. Check UPnP is on in its settings, or forward the port to {lanIp} by hand.</>
+            ) : (
+              <>Friends join with your home's IP: the app opens the port on your router for you (UPnP). Fastest for them, but they'll see your home IP.</>
+            )}
+          </span>
+          <button className="btn small ghost" disabled={working} onClick={() => set(true)}>
+            {working ? <><span className="spinner" /> Asking the router…</> : st.state === "off" ? <><Router size={14} /> Open on my router</> : "Try again"}
+          </button>
+        </div>
+      )}
+      {st.state === "on" && st.behindCgnat && (
+        <p className="small warn-text">Your router itself is behind your internet provider's shared address, so this address won't work from outside. Use Make it public (playit.gg) instead.</p>
+      )}
+    </>
   );
 }
 

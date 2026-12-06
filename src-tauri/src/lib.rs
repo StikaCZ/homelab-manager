@@ -28,6 +28,7 @@ mod ssh;
 mod stats;
 mod statuspage;
 mod tmod;
+mod upnp;
 mod versions;
 mod weekly;
 #[cfg(feature = "web")]
@@ -56,6 +57,8 @@ pub fn run() {
             media::media_cancel,
             public::public_status,
             public::public_set,
+            upnp::router_status,
+            upnp::router_set,
             appupdate::app_update,
             appupdate::app_restart,
             docker::list_services,

@@ -467,3 +467,11 @@ export interface WebUpdateInfo {
   composeDir: string | null;
   releaseUrl: string;
 }
+
+/** "Open on my router" (UPnP) for a game. */
+export interface RouterStatus {
+  state: "on" | "off" | "no-upnp" | "refused" | "unsupported";
+  address?: string | null;
+  detail?: string | null;
+  behindCgnat?: boolean;
+}
