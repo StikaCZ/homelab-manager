@@ -68,14 +68,22 @@ export function SettingsPage({ onSaved, onRunSetup, onBrand, ui, onUi }: { onSav
       <LookCard look={ui.look} onChange={(look) => onUi({ ...ui, look })} />
 
       <section className="nightly page-card">
-        <div className="nightly-head"><strong>Server connection</strong></div>
+        <div className="nightly-head"><strong>{s.localUser ? "This server" : "Server connection"}</strong></div>
         <div className="nightly-body">
+          {s.localUser && (
+            <p className="small subtle">
+              The app runs on this server and manages it directly, as <strong>{s.localUser}</strong>. No SSH, keys or passwords
+              involved. The addresses below are what your friends use to join games.
+            </p>
+          )}
           <div className="settings-grid">
-            <label className="setting">
-              <span className="setting-label">SSH host</span>
-              <input className="search" value={draft.sshHost} onChange={(e) => setDraft({ ...draft, sshHost: e.target.value })} />
-              <span className="subtle small">The alias from ~/.ssh/config (like <code>debian</code>), or user@address.</span>
-            </label>
+            {!s.localUser && (
+              <label className="setting">
+                <span className="setting-label">SSH host</span>
+                <input className="search" value={draft.sshHost} onChange={(e) => setDraft({ ...draft, sshHost: e.target.value })} />
+                <span className="subtle small">The alias from ~/.ssh/config (like <code>debian</code>), or user@address.</span>
+              </label>
+            )}
             <label className="setting">
               <span className="setting-label">Home-network address</span>
               <input className="search" value={draft.lanIp} onChange={(e) => setDraft({ ...draft, lanIp: e.target.value })} />
@@ -111,7 +119,7 @@ export function SettingsPage({ onSaved, onRunSetup, onBrand, ui, onUi }: { onSav
         </div>
       </section>
 
-      <section className="nightly page-card">
+      {!s.localUser && <section className="nightly page-card">
         <div className="nightly-head"><strong>Logging in</strong></div>
         <div className="nightly-body row-between">
           <span className="small">
@@ -121,7 +129,7 @@ export function SettingsPage({ onSaved, onRunSetup, onBrand, ui, onUi }: { onSav
           </span>
           <button className="btn ghost small" onClick={onRunSetup}>Run the setup wizard…</button>
         </div>
-      </section>
+      </section>}
 
       <section className="nightly page-card">
         <div className="nightly-head"><strong>Keep the server's address from changing</strong></div>

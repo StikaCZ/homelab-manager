@@ -669,7 +669,7 @@ function ConnectionBadge({ conn }: { conn: Conn }) {
   if (conn.kind === "ok")
     return (
       <div className="conn ok">
-        <span className="dot" /> {conn.info.host} · Docker {conn.info.dockerVersion}
+        <span className="dot" /> {conn.info.local ? "This server" : conn.info.host} · Docker {conn.info.dockerVersion}
       </div>
     );
   if (conn.kind === "error")

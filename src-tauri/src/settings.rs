@@ -119,10 +119,20 @@ fn valid_host(v: &str) -> bool {
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub fn settings_get() -> Settings {
+pub fn settings_get() -> SettingsView {
     let mut s = load();
     s.jellyfin_key = None; // the UI never needs the key itself
-    s
+    SettingsView { settings: s, local_user: crate::ssh::local_user() }
+}
+
+/// Settings as the pages see them, plus whether the app manages this machine
+/// directly (web version in local mode: no SSH involved).
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsView {
+    #[serde(flatten)]
+    settings: Settings,
+    local_user: Option<String>,
 }
 
 /// Name, icon and colour from the welcome tour or Settings. Also marks the tour as seen.

@@ -19,6 +19,8 @@ pub struct ConnectionInfo {
     docker_version: String,
     /// The server's processor, from `uname -m` (x86_64, aarch64, armv7l…).
     arch: String,
+    /// Local mode: managing this machine directly, without SSH.
+    local: bool,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -63,6 +65,7 @@ pub async fn check_connection() -> Result<ConnectionInfo, String> {
         host: ssh::host(),
         docker_version: lines.next().unwrap_or("").into(),
         arch: lines.next().unwrap_or("").into(),
+        local: ssh::local_user().is_some(),
     })
 }
 

@@ -14,6 +14,8 @@ export interface ConnectionInfo {
   dockerVersion: string;
   /** The server's processor (uname -m): x86_64, aarch64, armv7l… */
   arch?: string;
+  /** Local mode (web version on the server itself): no SSH. */
+  local?: boolean;
 }
 
 export interface Service {
@@ -330,6 +332,8 @@ export interface AppSettings {
   theme: string;
   /** Look, server cards and dashboard (see ui.ts); null until first saved. */
   ui?: unknown;
+  /** Web version in local mode: the user it manages this machine as (no SSH). */
+  localUser?: string | null;
 }
 
 export interface ServerProbe {

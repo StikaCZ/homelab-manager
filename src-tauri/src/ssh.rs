@@ -162,6 +162,15 @@ fn explain(stderr: &str) -> String {
     let joined = kept.join("\n");
     let s = joined.as_str();
     let lower = s.to_lowercase();
+    // Local mode: no SSH, so no key or address problems. Explain local-mode trouble instead.
+    if let Some(user) = local_user() {
+        if lower.contains("nsenter") && (lower.contains("operation not permitted") || lower.contains("permission denied")) {
+            return "The app can't reach this server's processes. In compose.yaml it needs pid: host, privileged: true and user: \"0:0\"; then run docker compose up -d.".into();
+        }
+        if lower.contains("does not exist") && lower.contains("user") || lower.contains("unknown id") {
+            return format!("There's no user called {user} on this server. Set HM_LOCAL_USER in compose.yaml to your username (type whoami), then docker compose up -d.");
+        }
+    }
     if s.contains("Permission denied (publickey") {
         format!("Your SSH key isn't unlocked yet. Open a terminal, run `ssh {} true` once and enter your key's passphrase, then click Try again.", host())
     } else if ["timed out", "No route to host", "Connection refused", "Could not resolve"]
