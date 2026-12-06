@@ -55,7 +55,7 @@ FRIENDLY = {
     "AgentNotFound": "playit.gg doesn't know this agent. Check the playit server is running and its key is right.",
     "AgentVersionTooOld": "The playit agent is out of date. Update it from its card (Backups & updates).",
     "InvalidAgentKey": "playit.gg rejected the secret key. Re-add the playit server with a fresh key.",
-    "NotAllowedWithReadOnly": "Your playit key can run tunnels but not create them (newer playit keys work like that). Make it once on playit.gg: your agent, then New Tunnel, then UDP or TCP to 127.0.0.1 and this game's port, named homelab-<server name>. Then press Check again here.",
+    "NotAllowedWithReadOnly": "Your playit key can run tunnels but not create them (newer playit keys work like that). Make it once on playit.gg: your agent, then New Tunnel, with this game's port (any name). The app finds it by its port: press Make it public again here.",
 }
 
 def api(path, body):
@@ -77,17 +77,47 @@ def api(path, body):
     code = d if isinstance(d, str) else (d or {}).get("message") or (d or {}).get("type") or str(d)
     if isinstance(code, dict):
         code = next(iter(code), str(code))
-    raise SystemExit(FRIENDLY.get(str(code), "playit.gg said: %s" % code))
+    raise PlayitError(str(code))
+
+class PlayitError(Exception):
+    def friendly(self):
+        return FRIENDLY.get(self.args[0], "playit.gg said: %s" % self.args[0])
+
+def run_tunnels():
+    """The tunnels this agent runs (readable with any agent key, even read-only ones)."""
+    return api("/agents/rundata", {}).get("tunnels") or []
 
 def ours():
-    for t in api("/tunnels/list", {"tunnel_id": None, "agent_id": None}).get("tunnels", []):
+    try:
+        for t in api("/tunnels/list", {"tunnel_id": None, "agent_id": None}).get("tunnels", []):
+            if t.get("name") == name:
+                return t
+    except PlayitError:
+        pass
+    # Read-only keys can't list the account's tunnels: look at what the agent runs,
+    # by our name or, for a tunnel made by hand on playit.gg, by this game's port.
+    try:
+        tunnels = run_tunnels()
+    except PlayitError:
+        return None
+    for t in tunnels:
         if t.get("name") == name:
-            return t
+            return {"_run": t}
+    for t in tunnels:
+        if int(t.get("local_port") or 0) == int(port) and not t.get("disabled"):
+            return {"_run": t}
     return None
 
 def describe(t):
     if not t:
         return {"state": "off"}
+    if "_run" in t:
+        r = t["_run"]
+        if r.get("disabled"):
+            return {"state": "problem", "detail": str(r.get("disabled"))}
+        dom = r.get("custom_domain") or r.get("assigned_domain")
+        p = (r.get("port") or {}).get("from")
+        return {"state": "on", "address": "%s:%s" % (dom, p)} if dom and p else {"state": "pending"}
     alloc = t.get("alloc") or {}
     if alloc.get("status") != "allocated":
         reason = t.get("disabled_reason") or (alloc.get("data") if alloc.get("status") == "disabled" else None)
@@ -98,21 +128,30 @@ def describe(t):
     addr = dom if t.get("tunnel_type") == "minecraft-java" and a.get("assigned_srv") else "%s:%s" % (dom, p)
     return {"state": "on", "address": addr}
 
-if mode == "list":
+def main():
+  if mode == "list":
     found = []
-    for t in api("/tunnels/list", {"tunnel_id": None, "agent_id": None}).get("tunnels", []):
-        if (t.get("name") or "").startswith("homelab-"):
-            d = describe(t)
-            found.append({"id": t["name"][8:], "address": d.get("address") or "", "state": d["state"]})
+    try:
+        for t in api("/tunnels/list", {"tunnel_id": None, "agent_id": None}).get("tunnels", []):
+            if (t.get("name") or "").startswith("homelab-"):
+                d = describe(t)
+                found.append({"id": t["name"][8:], "address": d.get("address") or "", "state": d["state"]})
+    except PlayitError:
+        # Read-only key: report what the agent runs instead.
+        for r in run_tunnels():
+            d = describe({"_run": r})
+            found.append({"id": (r.get("name") or "tunnel").replace("homelab-", ""), "address": d.get("address") or "", "state": d["state"]})
     print(json.dumps({"tunnels": found}))
-elif mode == "status":
+  elif mode == "status":
     print(json.dumps(describe(ours())))
-elif mode == "off":
+  elif mode == "off":
     t = ours()
+    if t and "_run" in t:
+        raise SystemExit("This tunnel was made on playit.gg, so remove it there (your agent, then the tunnel, then Delete).")
     if t:
         api("/tunnels/delete", {"tunnel_id": t["id"]})
     print(json.dumps({"state": "off"}))
-elif mode == "on":
+  elif mode == "on":
     t = ours()
     if not t:
         agent = api("/agents/rundata", {})["agent_id"]
@@ -127,6 +166,11 @@ elif mode == "on":
             break
         time.sleep(2)
     print(json.dumps(d))
+
+try:
+    main()
+except PlayitError as e:
+    raise SystemExit(e.friendly())
 "###;
 
 #[derive(Serialize, Deserialize, Debug, Default)]
