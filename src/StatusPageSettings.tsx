@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, errorText } from "./api";
+import { api, errorText, copyText } from "./api";
 import { hasJoinInfo, joinDefaults } from "./JoinBox";
 import type { Service, StatusConfig, StatusInfo, StatusServer } from "./types";
 
@@ -70,7 +70,7 @@ export function StatusPageSettings({ services, onOpenUrl, brand }: { services: S
           {info.enabled && (
             <div className="copy-cmd">
               <code>{info.url}</code>
-              <button className="btn small ghost" onClick={async () => { await navigator.clipboard.writeText(info.url).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
+              <button className="btn small ghost" onClick={async () => { await copyText(info.url).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
                 {copied ? "Copied ✓" : "Copy link"}
               </button>
               <button className="btn small ghost" onClick={() => onOpenUrl(info.url)}>Open ↗</button>

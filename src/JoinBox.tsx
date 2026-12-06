@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Globe } from "lucide-react";
-import { api, errorText } from "./api";
+import { api, errorText, copyText } from "./api";
 import { addresses } from "./appSettings";
 import type { PublicStatus, Service } from "./types";
 
@@ -168,7 +168,7 @@ function CopyButton({ text }: { text: string }) {
     <button
       className="btn small ghost"
       onClick={async () => {
-        await navigator.clipboard.writeText(text).catch(() => {});
+        await copyText(text).catch(() => {});
         setCopied(true);
         setTimeout(() => setCopied(false), 1500);
       }}

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, errorText, inWeb } from "./api";
+import { api, errorText, inWeb, copyText } from "./api";
 import type { AppKey, SetupCheck } from "./types";
 
 interface Props {
@@ -18,7 +18,7 @@ function Copyable({ text }: { text: string }) {
       <button
         className="btn small ghost"
         onClick={async () => {
-          await navigator.clipboard.writeText(text).catch(() => {});
+          await copyText(text).catch(() => {});
           setCopied(true);
           setTimeout(() => setCopied(false), 1500);
         }}

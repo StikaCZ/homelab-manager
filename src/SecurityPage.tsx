@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { CheckCircle2, Globe, Info, ShieldCheck, XCircle, AlertTriangle } from "lucide-react";
-import { api, errorText } from "./api";
+import { api, errorText, copyText } from "./api";
 import type { SecurityReport, Service } from "./types";
 
 interface Props {
@@ -35,7 +35,7 @@ function CopyCmd({ cmd }: { cmd: string }) {
   return (
     <div className="copy-cmd">
       <code>{cmd}</code>
-      <button className="btn small ghost" onClick={async () => { await navigator.clipboard.writeText(cmd).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
+      <button className="btn small ghost" onClick={async () => { await copyText(cmd).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
         {copied ? "Copied ✓" : "Copy"}
       </button>
     </div>

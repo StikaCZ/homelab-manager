@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, errorText } from "./api";
+import { api, errorText, copyText } from "./api";
 import { addresses } from "./appSettings";
 import type { AlertChecks, AlertsStatus } from "./types";
 
@@ -114,7 +114,7 @@ export function AlertsBar({ connected, onOpenUrl, alwaysOpen = false }: { connec
                     <button
                       className="btn small ghost"
                       onClick={async () => {
-                        await navigator.clipboard.writeText(topic).catch(() => {});
+                        await copyText(topic).catch(() => {});
                         setCopied(true);
                         setTimeout(() => setCopied(false), 1500);
                       }}

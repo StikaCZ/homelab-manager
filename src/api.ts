@@ -5,6 +5,28 @@ export const inTauri = "__TAURI_INTERNALS__" in window;
 /** True in the web version (Docker image): built with VITE_WEB=1, talks to /api. */
 export const inWeb = import.meta.env.VITE_WEB === "1";
 
+/** Copy to the clipboard. Browsers only allow navigator.clipboard on https or
+ *  localhost, so the web version on http://<server>:8080 needs the old way. */
+export async function copyText(text: string): Promise<void> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) return await navigator.clipboard.writeText(text);
+  } catch {
+    /* fall through */
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    document.execCommand("copy");
+  } finally {
+    ta.remove();
+  }
+}
+
 /** The web version tells the login screen when the session ran out. */
 export const LOGGED_OUT = "hm-logged-out";
 

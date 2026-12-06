@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api, errorText } from "./api";
+import { api, errorText, copyText } from "./api";
 import type { Service } from "./types";
 
 const POLL_MS = 2000;
@@ -90,7 +90,7 @@ export function LogsView({ service }: Props) {
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(shown.map((l) => `${l.time} ${l.text}`.trim()).join("\n"));
+      await copyText(shown.map((l) => `${l.time} ${l.text}`.trim()).join("\n"));
     } catch (e) {
       setError(`Copy failed: ${errorText(e)}`);
       return;

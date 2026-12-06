@@ -952,3 +952,5 @@ code { background: var(--bg); border: 1px solid var(--border); color: var(--text
 /* Web version login */
 .web-login { max-width: 420px; }
 .web-login input { width: 100%; }
+/* Commands can always be selected by hand too (one click selects all). */
+.copy-cmd code { user-select: all; -webkit-user-select: all; }
