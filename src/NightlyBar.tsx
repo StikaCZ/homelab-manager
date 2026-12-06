@@ -80,7 +80,7 @@ export function NightlyBar({ services, connected, alwaysOpen = false }: { servic
         <div className="nightly-body">
           {!status.available && (
             <div className="logs-error">
-              cron isn't installed on the server. Install it once with: <code>ssh -t {addresses().sshHost || "you@server"} sudo apt install cron</code>
+              cron isn't installed on the server. Install it once with: <code>ssh -t {addresses().sshHost || "you@server"} sudo apt install cron</code> (Fedora: <code>sudo dnf install cronie</code>, Arch: <code>sudo pacman -S cronie</code>)
             </div>
           )}
           {error && <div className="logs-error">{error}</div>}

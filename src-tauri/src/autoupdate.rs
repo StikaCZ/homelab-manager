@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::docker::is_valid_id;
 use crate::ssh;
+use crate::ssh::CRON_CHECK;
 
 pub(crate) const SCRIPT_PATH: &str = "/opt/homelab/bin/homelab-autoupdate";
 const CONF: &str = "/opt/homelab/autoupdate.conf";
@@ -167,7 +168,7 @@ pub async fn autoupdate_set(config: AutoUpdateConfig) -> Result<(), String> {
     .await?;
     let line = if config.enabled { format!("echo '30 {} * * * {SCRIPT_PATH} {MARK}'", config.hour) } else { "true".into() };
     ssh::run_script(format!(
-        "command -v crontab >/dev/null || {{ echo \"cron isn't installed on the server. Install it once with: sudo apt install cron\" >&2; exit 1; }}\n\
+        "{CRON_CHECK}\n\
          printf 'SERVERS=\"%s\"\\n' '{}' > {CONF}\n\
          {{ crontab -l 2>/dev/null | grep -vF '{MARK}'; {line}; }} | crontab -\n",
         config.servers.join(" ")

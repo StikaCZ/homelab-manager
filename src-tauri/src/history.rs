@@ -13,6 +13,7 @@ use serde::Serialize;
 
 use crate::docker::is_valid_id;
 use crate::ssh;
+use crate::ssh::CRON_CHECK;
 
 pub(crate) const SCRIPT_PATH: &str = "/opt/homelab/bin/homelab-players";
 const EVENTS: &str = "/opt/homelab/players/events.tsv";
@@ -368,7 +369,7 @@ pub async fn players_tracking_enable() -> Result<(), String> {
     )
     .await?;
     ssh::run_script(format!(
-        "command -v crontab >/dev/null || {{ echo \"cron isn't installed on the server. Install it once with: sudo apt install cron\" >&2; exit 1; }}\n\
+        "{CRON_CHECK}\n\
          {{ crontab -l 2>/dev/null | grep -vF '{MARK}'; echo '*/2 * * * * {SCRIPT_PATH} {MARK}'; }} | crontab -\n\
          {SCRIPT_PATH} || {{ echo 'The recorder failed on its first run.' >&2; exit 1; }}\n"
     ))

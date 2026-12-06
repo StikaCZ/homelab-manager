@@ -9,6 +9,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ssh;
+use crate::ssh::CRON_CHECK;
 
 const SCRIPT_PATH: &str = "/opt/homelab/bin/homelab-alerts";
 const CONF: &str = "/opt/homelab/alerts.conf";
@@ -205,7 +206,7 @@ pub async fn alerts_set(enabled: bool, checks: Checks, disk_pct: u8, mem_pct: u8
     ssh::run_script(format!(
         r#"
 set -u
-command -v crontab >/dev/null || {{ echo "cron isn't installed on the server. Install it once with: sudo apt install cron" >&2; exit 1; }}
+{CRON_CHECK}
 T=$(grep -m1 '^TOPIC=' {CONF} 2>/dev/null | cut -d= -f2)
 [ -n "$T" ] || T="homelab-$(openssl rand -hex 12)"
 umask 077

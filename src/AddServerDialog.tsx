@@ -27,9 +27,13 @@ export function AddServerDialog({ services, stats, onClose, onAdded }: Props) {
   const [custom, setCustom] = useState(false);
   const [adopt, setAdopt] = useState(false);
 
+  // The server's processor: games built only for Intel/AMD can't run on ARM (e.g. a Raspberry Pi).
+  const [arch, setArch] = useState("");
   useEffect(() => {
     api.catalogList().then(setCatalog).catch((e) => setError(errorText(e)));
+    api.checkConnection().then((c) => setArch(c.arch ?? "")).catch(() => {});
   }, []);
+  const arm = /^(aarch64|arm)/.test(arch);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && !busy && (picked ? setPicked(null) : custom ? setCustom(false) : adopt ? setAdopt(false) : onClose());
     window.addEventListener("keydown", onKey);
@@ -86,6 +90,7 @@ export function AddServerDialog({ services, stats, onClose, onAdded }: Props) {
         {!picked && !custom && !adopt && (
           <>
             <p className="subtle">Pick one: it's set up for you with sensible settings, and gets backups, logs, updates and alerts like the others.</p>
+            {arm && <p className="small subtle">Your server has an ARM processor ({arch}). Most apps run on it; a few game servers only exist for Intel/AMD and are greyed out.</p>}
             <div className="catalog-tools">
             <input className="search" autoFocus placeholder="Search (e.g. ads, music, minecraft, files)…" value={query} onChange={(e) => setQuery(e.target.value)} />
             <div className="chips">
@@ -102,8 +107,10 @@ export function AddServerDialog({ services, stats, onClose, onAdded }: Props) {
               {shown.map((t) => {
                 const art = ART[t.id] ?? DEFAULT_ART;
                 const have = installed.has(t.id);
+                const noArm = arm && !!t.x86Only;
                 return (
-                  <button key={t.id} className={`catalog-item ${have ? "have" : ""}`} onClick={() => !have && pick(t)} disabled={have}>
+                  <button key={t.id} className={`catalog-item ${have || noArm ? "have" : ""}`} onClick={() => !have && !noArm && pick(t)} disabled={have || noArm}
+                    title={noArm ? `Needs an Intel/AMD (x86) server; yours is ARM (${arch}).` : undefined}>
                     <div className={`catalog-art ${art.banner ? "has-banner" : ""}`} style={{ background: `linear-gradient(135deg, ${art.from}, ${art.to})` }}>
                       {art.banner ? <ArtImage src={art.banner} fallback={art.icon} className="art-banner" /> : <ArtImage src={art.logo} fallback={art.icon} className="catalog-logo" />}
                     </div>
@@ -111,7 +118,7 @@ export function AddServerDialog({ services, stats, onClose, onAdded }: Props) {
                       <strong>{t.name}</strong>
                       <span className="subtle small">{t.description}</span>
                       <span className="catalog-meta">
-                        {have ? "✓ Already added" : `~${t.memoryGb < 1 ? `${Math.round(t.memoryGb * 1024)} MB` : `${t.memoryGb} GB`} memory`}
+                        {have ? "✓ Already added" : noArm ? "Needs an Intel/AMD server" : `~${t.memoryGb < 1 ? `${Math.round(t.memoryGb * 1024)} MB` : `${t.memoryGb} GB`} memory`}
                       </span>
                     </div>
                   </button>

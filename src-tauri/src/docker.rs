@@ -17,6 +17,8 @@ const STACK_ROOT: &str = "/opt/homelab";
 pub struct ConnectionInfo {
     host: String,
     docker_version: String,
+    /// The server's processor, from `uname -m` (x86_64, aarch64, armv7l…).
+    arch: String,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -55,10 +57,12 @@ struct PsLine {
 
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn check_connection() -> Result<ConnectionInfo, String> {
-    let version = ssh::run("docker version --format '{{.Server.Version}}'".into()).await?;
+    let out = ssh::run("docker version --format '{{.Server.Version}}'; uname -m".into()).await?;
+    let mut lines = out.lines().map(str::trim);
     Ok(ConnectionInfo {
         host: ssh::host(),
-        docker_version: version.trim().into(),
+        docker_version: lines.next().unwrap_or("").into(),
+        arch: lines.next().unwrap_or("").into(),
     })
 }
 

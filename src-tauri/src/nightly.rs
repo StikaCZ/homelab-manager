@@ -9,6 +9,7 @@ use serde::Serialize;
 
 use crate::maintenance::{BACKUP_SCRIPT, COMMON, KEEP};
 use crate::ssh;
+use crate::ssh::CRON_CHECK;
 
 const SCRIPT_PATH: &str = "/opt/homelab/bin/homelab-backup";
 const LOG: &str = "/opt/homelab/backups/nightly.log";
@@ -113,7 +114,7 @@ pub async fn nightly_set(enabled: bool, hour: u8) -> Result<(), String> {
     let new_line = if enabled { format!("echo '0 {hour} * * * {SCRIPT_PATH} {MARK}'") } else { "true".into() };
     ssh::run_script(format!(
         r#"
-command -v crontab >/dev/null || {{ echo "cron isn't installed on the server. Install it once with: sudo apt install cron" >&2; exit 1; }}
+{CRON_CHECK}
 {{ crontab -l 2>/dev/null | grep -vF '{MARK}'; {new_line}; }} | crontab -
 "#
     ))

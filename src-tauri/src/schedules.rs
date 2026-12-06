@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::docker::{is_valid_id, stack_containers};
 use crate::ssh;
+use crate::ssh::CRON_CHECK;
 
 const MARK: &str = "# homelab-manager schedule";
 
@@ -88,7 +89,7 @@ pub async fn schedules_save(list: Vec<Schedule>) -> Result<(), String> {
     }
     let new_lines: String = lines.iter().map(|l| format!("echo '{l}'; ")).collect();
     ssh::run_script(format!(
-        "command -v crontab >/dev/null || {{ echo \"cron isn't installed on the server. Install it once with: sudo apt install cron\" >&2; exit 1; }}\n\
+        "{CRON_CHECK}\n\
          {{ crontab -l 2>/dev/null | grep -vF '{MARK}'; {new_lines} }} | crontab -\n"
     ))
     .await

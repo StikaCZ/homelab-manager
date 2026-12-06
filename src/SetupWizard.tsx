@@ -10,6 +10,21 @@ interface Props {
   onCancel?: () => void;
 }
 
+/** The install command for the server's Linux ("ID ID_LIKE" from /etc/os-release). */
+function installCmd(os: string, what: "docker" | "python"): string {
+  const has = (...ids: string[]) => os.split(/\s+/).some((x) => ids.includes(x));
+  if (has("arch", "manjaro", "endeavouros", "cachyos"))
+    return what === "docker" ? "sudo pacman -S --needed docker docker-compose && sudo systemctl enable --now docker" : "sudo pacman -S --needed python";
+  if (has("alpine"))
+    return what === "docker" ? "sudo apk add docker docker-cli-compose && sudo rc-update add docker default && sudo service docker start" : "sudo apk add python3";
+  if (has("opensuse", "suse", "opensuse-leap", "opensuse-tumbleweed", "sles"))
+    return what === "docker" ? "sudo zypper install -y docker docker-compose && sudo systemctl enable --now docker" : "sudo zypper install -y python3";
+  if (has("fedora", "rhel", "centos", "rocky", "almalinux"))
+    return what === "docker" ? "curl -fsSL https://get.docker.com | sudo sh && sudo systemctl enable --now docker" : "sudo dnf install -y python3";
+  // Debian, Ubuntu, Raspberry Pi OS, Mint and most others
+  return what === "docker" ? "curl -fsSL https://get.docker.com | sudo sh" : "sudo apt install -y python3";
+}
+
 function Copyable({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   return (
@@ -157,7 +172,7 @@ export function SetupWizard({ initialHost, onDone, onCancel }: Props) {
                 <>
                   <li className={check.docker ? "ok" : "bad"}>
                     {check.docker ? "Docker is installed" : "Docker isn't installed. On the server, run:"}
-                    {!check.docker && <Copyable text="curl -fsSL https://get.docker.com | sudo sh" />}
+                    {!check.docker && <Copyable text={installCmd(check.os, "docker")} />}
                   </li>
                   {check.docker && (
                     <li className={check.dockerAccess ? "ok" : "bad"}>
@@ -165,6 +180,10 @@ export function SetupWizard({ initialHost, onDone, onCancel }: Props) {
                       {!check.dockerAccess && <Copyable text={`sudo usermod -aG docker ${sshUser}`} />}
                     </li>
                   )}
+                  <li className={check.python ? "ok" : "bad"}>
+                    {check.python ? "Python is installed" : "Python 3 isn't installed (the app's helpers need it). On the server, run:"}
+                    {!check.python && <Copyable text={installCmd(check.os, "python")} />}
+                  </li>
                   <li className={check.homelabDir ? "ok" : "bad"}>
                     {check.homelabDir ? "/opt/homelab is ready" : "The folder for your servers doesn't exist yet. On the server, run:"}
                     {!check.homelabDir && <Copyable text={`sudo mkdir -p /opt/homelab/backups && sudo chown -R ${sshUser}: /opt/homelab`} />}

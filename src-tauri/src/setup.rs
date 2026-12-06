@@ -27,6 +27,11 @@ pub struct SetupCheck {
     homelab_dir: bool,
     lan_ips: Vec<String>,
     tailscale: Option<String>,
+    python: bool,
+    /// From /etc/os-release: "ID ID_LIKE", e.g. "ubuntu debian", "fedora", "arch".
+    os: String,
+    /// uname -m: x86_64, aarch64, armv7l…
+    arch: String,
 }
 
 #[derive(Serialize, Debug)]
@@ -87,7 +92,10 @@ fn check_blocking(host: &str, use_app_key: bool) -> SetupCheck {
     let script = "echo HOST=$(hostname); echo HOME=$HOME; echo USER=$(id -un); \
                   command -v docker >/dev/null && echo DOCKER=1; docker ps >/dev/null 2>&1 && echo ACCESS=1; \
                   [ -d /opt/homelab ] && [ -w /opt/homelab ] && echo HOMELAB=1; \
-                  echo IPS=$(hostname -I 2>/dev/null); echo TS=$(tailscale ip -4 2>/dev/null | head -1)";
+                  command -v python3 >/dev/null && echo PY=1; \
+                  echo OS=$(. /etc/os-release 2>/dev/null; echo \"$ID $ID_LIKE\"); echo ARCH=$(uname -m); \
+                  echo IPS=$(hostname -I 2>/dev/null || ip -4 -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | tr '\\n' ' '); \
+                  echo TS=$(tailscale ip -4 2>/dev/null | head -1)";
     let out = cmd
         .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=6", "-o", "StrictHostKeyChecking=accept-new", host, script])
         .stdin(Stdio::null())
@@ -120,6 +128,9 @@ fn check_blocking(host: &str, use_app_key: bool) -> SetupCheck {
                     "DOCKER" => c.docker = true,
                     "ACCESS" => c.docker_access = true,
                     "HOMELAB" => c.homelab_dir = true,
+                    "PY" => c.python = true,
+                    "OS" => c.os = v.trim().chars().filter(|ch| ch.is_ascii_alphanumeric() || " -_.".contains(*ch)).take(80).collect(),
+                    "ARCH" => c.arch = v.trim().chars().filter(|ch| ch.is_ascii_alphanumeric() || ch == &'_').take(20).collect(),
                     "IPS" => c.lan_ips = v.split_whitespace().filter(|ip| settings::is_home_ip(ip)).map(String::from).collect(),
                     "TS" => c.tailscale = Some(v.trim().to_string()).filter(|t| !t.is_empty()),
                     _ => {}

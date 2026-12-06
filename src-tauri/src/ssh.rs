@@ -5,6 +5,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+/// Shell snippet for scripts that use cron: stops with the right install command for
+/// the server's Linux (Debian/Ubuntu/Raspberry Pi OS, Fedora/RHEL, Arch, Alpine, openSUSE).
+pub const CRON_CHECK: &str = r#"command -v crontab >/dev/null || { if command -v apt-get >/dev/null; then i="sudo apt install cron"; elif command -v dnf >/dev/null; then i="sudo dnf install cronie && sudo systemctl enable --now crond"; elif command -v pacman >/dev/null; then i="sudo pacman -S cronie && sudo systemctl enable --now cronie"; elif command -v apk >/dev/null; then i="sudo apk add dcron && sudo rc-update add dcron && sudo rc-service dcron start"; elif command -v zypper >/dev/null; then i="sudo zypper install cron"; else i="your package manager (the package is usually called cron or cronie)"; fi; echo "cron isn't installed on the server. Install it once with: $i" >&2; exit 1; }"#;
+
 /// The SSH alias from ~/.ssh/config or user@host (set in the setup wizard / Settings).
 pub fn host() -> String {
     crate::settings::load().ssh_host

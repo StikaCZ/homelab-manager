@@ -207,7 +207,7 @@ pub(crate) fn is_home_ip(a: &str) -> bool {
 /// Ask the server for its real addresses (to spot a changed address).
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn settings_probe() -> Result<Probe, String> {
-    let out = ssh::run("hostname; hostname -I; tailscale ip -4 2>/dev/null | head -1; true".into()).await?;
+    let out = ssh::run("hostname; hostname -I 2>/dev/null || ip -4 -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | tr '\\n' ' '; echo; tailscale ip -4 2>/dev/null | head -1; true".into()).await?;
     let mut lines = out.lines();
     let hostname = lines.next().unwrap_or("").trim().to_string();
     let addresses = lines.next().unwrap_or("").split_whitespace().filter(|a| is_home_ip(a)).map(String::from).collect();

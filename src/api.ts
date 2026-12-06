@@ -588,7 +588,7 @@ const mock: Api = {
   async checkConnection() {
     await sleep(400);
     if (offline) throw "Your SSH key is locked. Run `ssh-add` in a terminal, or start the app from a terminal where ssh already works.";
-    return { host: "debian", dockerVersion: "29.8.1" };
+    return { host: "debian", dockerVersion: "29.8.1", arch: new URLSearchParams(location.search).has("arm") ? "aarch64" : "x86_64" };
   },
   async listServices() {
     await sleep(250);
@@ -742,8 +742,9 @@ const mock: Api = {
   },
   async catalogList() {
     await sleep(200);
+    const X86 = ["valheim", "satisfactory", "zomboid", "enshrouded", "vrising", "corekeeper", "sevendays", "cs2"];
     const t = (id: string, name: string, category: "game" | "app", description: string, memoryGb: number, ports: [number, string][], inputs: CatalogTemplate["inputs"], connect: string): CatalogTemplate =>
-      ({ id, name, category, description, memoryGb, ports: ports.map(([port, proto]) => ({ port, proto })), inputs, connect });
+      ({ id, name, category, description, memoryGb, ports: ports.map(([port, proto]) => ({ port, proto })), inputs, connect, x86Only: X86.includes(id) });
     return [
       t("valheim", "Valheim", "game", "Viking survival co-op. Dedicated server with automatic updates and backups of the world.", 4, [[2456, "udp"], [2457, "udp"]], [
         { key: "SERVER_NAME", label: "Server name", kind: "text", default: "Homelab Valheim", optional: false, help: "Shown in the server list." },
@@ -879,8 +880,8 @@ const mock: Api = {
   async setupCheck(host) {
     await sleep(900);
     mockSetupTries++;
-    if (!host.includes("@") && host !== "debian") return { connected: false, error: "Can't reach that address.", hostname: "", user: "", home: "", docker: false, dockerAccess: false, homelabDir: false, lanIps: [], tailscale: null };
-    return { connected: true, error: null, hostname: "debian", user: "alex", home: "/home/you", docker: true, dockerAccess: mockSetupTries > 1, homelabDir: mockSetupTries > 1, lanIps: ["192.168.1.50"], tailscale: "100.100.10.20" };
+    if (!host.includes("@") && host !== "debian") return { connected: false, error: "Can't reach that address.", hostname: "", user: "", home: "", docker: false, dockerAccess: false, homelabDir: false, lanIps: [], tailscale: null, python: false, os: "", arch: "" };
+    return { connected: true, error: null, hostname: "debian", user: "alex", home: "/home/you", docker: true, dockerAccess: mockSetupTries > 1, homelabDir: mockSetupTries > 1, lanIps: ["192.168.1.50"], tailscale: "100.100.10.20", python: true, os: "debian", arch: "x86_64" };
   },
   async setupSave(sshHost, useAppKey, lanIp, tailscaleIp, serverHome) {
     await sleep(300);

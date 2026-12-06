@@ -1470,7 +1470,7 @@ services:
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub fn catalog_list() -> Vec<Template> {
+pub fn catalog_list() -> Vec<TemplateView> {
     let cfg = crate::settings::load();
     templates()
         .into_iter()
@@ -1479,9 +1479,30 @@ pub fn catalog_list() -> Vec<Template> {
             for i in &mut t.inputs {
                 i.default = leak(personalise(i.default, &cfg));
             }
-            t
+            TemplateView { x86_only: X86_ONLY.contains(&t.id), t }
         })
         .collect()
+}
+
+/// Game servers whose files only exist for Intel/AMD (x86-64) processors (SteamCMD
+/// dedicated servers): they can't run on ARM servers like a Raspberry Pi.
+/// Anything else that turns out to lack an ARM version is caught when it starts.
+pub(crate) const X86_ONLY: &[&str] = &["valheim", "satisfactory", "zomboid", "enshrouded", "vrising", "corekeeper", "sevendays", "cs2"];
+
+/// A template as the Add server page sees it.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateView {
+    #[serde(flatten)]
+    t: Template,
+    /// Needs an Intel/AMD (x86-64) server.
+    x86_only: bool,
+}
+
+/// `uname -m` says ARM (Raspberry Pi, ARM servers)?
+pub(crate) fn is_arm(arch: &str) -> bool {
+    let a = arch.trim();
+    a.starts_with("aarch64") || a.starts_with("arm")
 }
 
 /// The first run of 32+ hex characters in pasted text (a playit.gg secret key).
@@ -1634,6 +1655,12 @@ fn check_value(i: &Input, raw: &str) -> Result<String, String> {
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn catalog_add(template: String, values: HashMap<String, String>, start: bool) -> Result<String, String> {
     let t = templates().into_iter().find(|t| t.id == template).ok_or("Unknown server type.")?;
+    if X86_ONLY.contains(&t.id) {
+        let arch = ssh::run("uname -m".into()).await.unwrap_or_default();
+        if is_arm(&arch) {
+            return Err(format!("{} only runs on Intel/AMD (x86) servers, and yours is ARM ({}).", t.name, arch.trim()));
+        }
+    }
     if !is_valid_id(t.id) {
         return Err("Bad template id.".into());
     }
@@ -1692,7 +1719,7 @@ cat > .env <<'ENVEOF'
 {env}ENVEOF
 sed -i "s/^ADMIN_PASSWORD=\"GENERATE\"/ADMIN_PASSWORD=\"$(openssl rand -hex 8)\"/" .env
 {post}
-{up} >/tmp/hm-add.log 2>&1 || {{ tail -3 /tmp/hm-add.log >&2; echo "Couldn't start {name}. Its files are in $D." >&2; exit 1; }}
+{up} >/tmp/hm-add.log 2>&1 || {{ if grep -qiE 'no matching manifest|exec format error' /tmp/hm-add.log; then cd / && rm -rf "$D"; echo "This one has no version for your server's processor ($(uname -m)). It needs an Intel/AMD (x86) server." >&2; exit 1; fi; tail -3 /tmp/hm-add.log >&2; echo "Couldn't start {name}. Its files are in $D." >&2; exit 1; }}
 echo OK
 "#,
         name = t.name
@@ -1782,7 +1809,7 @@ for pp in $(docker compose config --format json 2>/dev/null | python3 -c "$PORTS
   ss -ln${{f}}H "sport = :$port" | grep -q . && busy="$busy $pp"
 done
 [ -n "$busy" ] && fail "These ports are already in use by something else:$busy. Change them in the file, or stop what uses them."
-{up} >/tmp/hm-add.log 2>&1 || {{ tail -3 /tmp/hm-add.log >&2; echo "Couldn't start it. Its files are in $D." >&2; exit 1; }}
+{up} >/tmp/hm-add.log 2>&1 || {{ if grep -qiE 'no matching manifest|exec format error' /tmp/hm-add.log; then cd / && rm -rf "$D"; echo "This one has no version for your server's processor ($(uname -m)). It needs an Intel/AMD (x86) server." >&2; exit 1; fi; tail -3 /tmp/hm-add.log >&2; echo "Couldn't start it. Its files are in $D." >&2; exit 1; }}
 echo OK
 "##
     );

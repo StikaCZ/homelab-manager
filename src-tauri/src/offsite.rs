@@ -163,7 +163,7 @@ fn parse_stats(out: &str) -> (u64, u64) {
 fn explain(stderr: &str) -> String {
     let s = stderr.trim();
     if s.contains("command not found") || s.contains("rsync: not found") {
-        format!("rsync isn't installed on the server. Install it once with: ssh -t {} sudo apt install rsync", ssh::host())
+        format!("rsync isn't installed on the server. Install it once with: ssh -t {} sudo apt install rsync (Fedora: dnf, Arch: pacman -S rsync)", ssh::host())
     } else if s.contains("Permission denied (publickey") {
         format!("Your SSH key isn't unlocked yet. Run `ssh {} true` in a terminal once, then try again.", ssh::host())
     } else if s.contains("No space left") {

@@ -41,19 +41,35 @@ add("ssh_password", pw == "no" if readable else None, pw)
 root = seen.get("permitrootlogin", "prohibit-password")
 add("ssh_root", root in ("no", "prohibit-password", "without-password", "forced-commands-only"), root)
 
-# --- Updates ---
-installed = os.path.exists("/usr/bin/unattended-upgrade")
-enabled = False
-for f in glob.glob("/etc/apt/apt.conf.d/*"):
+# --- Updates (auto_updates' detail says which package manager, for the fix) ---
+import shutil
+pm = next((p for p, cmd in (("apt", "apt-get"), ("dnf", "dnf"), ("pacman", "pacman"), ("zypper", "zypper"), ("apk", "apk")) if shutil.which(cmd)), "other")
+if pm == "apt":
+    installed = os.path.exists("/usr/bin/unattended-upgrade")
+    enabled = False
+    for f in glob.glob("/etc/apt/apt.conf.d/*"):
+        try:
+            if re.search(r'Unattended-Upgrade\s+"1"', open(f).read()):
+                enabled = True
+        except OSError:
+            pass
+    add("auto_updates", installed and enabled, "apt")
+    sim = sh(["apt-get", "-s", "-o", "Debug::NoLocking=1", "upgrade"])
+    n = sum(1 for l in sim.splitlines() if l.startswith("Inst ") and "security" in l.lower())
+    add("pending_updates", n == 0, n)
+elif pm == "dnf":
+    timers = sh(["systemctl", "is-enabled", "dnf-automatic-install.timer", "dnf-automatic.timer", "dnf5-automatic.timer"])
+    add("auto_updates", "enabled" in timers.split(), "dnf")
     try:
-        if re.search(r'Unattended-Upgrade\s+"1"', open(f).read()):
-            enabled = True
-    except OSError:
-        pass
-add("auto_updates", installed and enabled, "installed" if installed else "missing")
-sim = sh(["apt-get", "-s", "-o", "Debug::NoLocking=1", "upgrade"])
-n = sum(1 for l in sim.splitlines() if l.startswith("Inst ") and "security" in l.lower())
-add("pending_updates", n == 0, n)
+        p = subprocess.run(["dnf", "-q", "check-update", "--security"], capture_output=True, text=True, timeout=120)
+        n = len([l for l in p.stdout.splitlines() if l.strip() and l[0].isalnum()]) if p.returncode == 100 else 0
+    except Exception:
+        n = 0
+    add("pending_updates", n == 0, n)
+else:
+    # Arch, Alpine, openSUSE…: updates are up to you; not counted against the score.
+    add("auto_updates", None, pm)
+    add("pending_updates", None, pm)
 
 # --- Minecraft servers ---
 for sid in ("minecraft", "paper", "modpack"):

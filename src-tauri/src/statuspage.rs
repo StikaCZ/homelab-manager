@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use crate::docker::is_valid_id;
 use crate::ssh;
+use crate::ssh::CRON_CHECK;
 
 const DIR: &str = "/opt/homelab/status";
 pub(crate) const GEN_PATH: &str = "/opt/homelab/bin/homelab-status";
@@ -236,7 +237,7 @@ pub async fn status_save(enabled: bool, config: StatusConfig) -> Result<String, 
     ssh::run_with_input(format!("[ -f {DIR}/compose.yaml ] || cat > {DIR}/compose.yaml"), COMPOSE.replace("LAN_IP", &lan).into_bytes()).await?;
     // 4. cron + first build + start
     ssh::run_script(format!(
-        "command -v crontab >/dev/null || {{ echo \"cron isn't installed on the server. Install it once with: sudo apt install cron\" >&2; exit 1; }}\n\
+        "{CRON_CHECK}\n\
          {{ crontab -l 2>/dev/null | grep -vF '{MARK}'; echo '*/2 * * * * {GEN_PATH} {MARK}'; }} | crontab -\n\
          {GEN_PATH} || {{ echo 'Building the page failed.' >&2; exit 1; }}\n\
          cd {DIR} && docker compose up -d >/tmp/hm-status.log 2>&1 || {{ tail -2 /tmp/hm-status.log >&2; exit 1; }}\n"

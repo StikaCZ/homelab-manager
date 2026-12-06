@@ -12,6 +12,8 @@ export interface Backup {
 export interface ConnectionInfo {
   host: string;
   dockerVersion: string;
+  /** The server's processor (uname -m): x86_64, aarch64, armv7l… */
+  arch?: string;
 }
 
 export interface Service {
@@ -292,6 +294,8 @@ export interface CatalogTemplate {
   ports: { port: number; proto: string }[];
   inputs: CatalogInput[];
   connect: string;
+  /** Only runs on Intel/AMD (x86-64) servers. */
+  x86Only?: boolean;
 }
 
 export interface LastCopy {
@@ -400,6 +404,10 @@ export interface SetupCheck {
   homelabDir: boolean;
   lanIps: string[];
   tailscale: string | null;
+  python: boolean;
+  /** "ID ID_LIKE" from /etc/os-release, e.g. "ubuntu debian". */
+  os: string;
+  arch: string;
 }
 
 export interface AppKey {

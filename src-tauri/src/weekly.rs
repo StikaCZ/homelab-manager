@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ssh;
+use crate::ssh::CRON_CHECK;
 
 pub(crate) const SCRIPT_PATH: &str = "/opt/homelab/bin/homelab-summary";
 const CONF: &str = "/opt/homelab/summary.json";
@@ -241,7 +242,7 @@ pub async fn summary_set(config: SummaryConfig) -> Result<(), String> {
     install(&config).await?;
     let line = if config.enabled { format!("echo '0 {} * * {} {SCRIPT_PATH} {MARK}'", config.hour, config.day) } else { "true".into() };
     ssh::run_script(format!(
-        "command -v crontab >/dev/null || {{ echo \"cron isn't installed on the server. Install it once with: sudo apt install cron\" >&2; exit 1; }}\n\
+        "{CRON_CHECK}\n\
          {{ crontab -l 2>/dev/null | grep -vF '{MARK}'; {line}; }} | crontab -\n"
     ))
     .await

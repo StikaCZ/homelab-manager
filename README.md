@@ -9,8 +9,21 @@ No account, no cloud: the app talks straight to your server.
 
 ## What you need
 
-- **A server:** any always-on Linux computer at home. An old PC is fine. Debian or Ubuntu is easiest.
+- **A server:** any always-on Linux computer at home: an old PC, a mini PC, a NAS that runs Docker or a Raspberry Pi 4/5.
 - **Your PC:** Linux, to use the desktop app. **Or** any computer or phone, to use the web version.
+
+### Works on
+
+| | Supported |
+|---|---|
+| **Server processor** | Intel/AMD (x86-64), ARM64 (Raspberry Pi 4/5, ARM mini PCs and cloud servers), 32-bit ARM (older Pis, web version only) |
+| **Server Linux** | Debian, Ubuntu, Raspberry Pi OS, Mint, Fedora, Rocky/Alma/RHEL, Arch, openSUSE, Alpine. The setup shows the right install commands for yours. |
+| **Desktop app** | Linux on x64 or ARM64: `.deb` (Ubuntu, Debian, Mint, Pop!_OS), `.rpm` (Fedora, openSUSE), `.AppImage` (anything else) |
+| **Web version** | Any browser: Windows, Mac, Linux, phones and tablets |
+
+A few game servers (Valheim, Satisfactory, CS2, Project Zomboid, Enshrouded, V Rising, Core Keeper,
+7 Days to Die) only exist for Intel/AMD processors, so they're greyed out on ARM servers. Minecraft,
+Terraria, Palworld and all the apps run on ARM too.
 
 ---
 
@@ -21,18 +34,19 @@ Pick **one**.
 ### Option A: Desktop app (Linux)
 
 1. Go to **[Releases](https://github.com/StikaCZ/homelab-manager/releases/latest)**.
-2. Download the file for your system:
+2. Download the file for your system: `amd64`/`x86_64` for most PCs, `arm64`/`aarch64` for ARM (like a Raspberry Pi).
 
    | Your Linux | Download | Then |
    |---|---|---|
    | Ubuntu, Debian, Mint, Pop!_OS | the `.deb` | `sudo apt install ./Homelab*.deb` |
+   | Fedora, openSUSE | the `.rpm` | `sudo dnf install ./Homelab*.rpm` (openSUSE: `sudo zypper install ./Homelab*.rpm`) |
    | Anything else | the `.AppImage` | right-click → Properties → allow running as a program, then double-click it |
 
 3. Open **Homelab Manager** from your app menu.
 
 ### Option B: Web version (any computer or phone)
 
-Runs in Docker on your server, and you open it in a browser. On the server, run:
+Runs in Docker on your server (Intel/AMD or ARM, Docker picks the right one), and you open it in a browser. On the server, run:
 
 ```bash
 mkdir -p ~/homelab-manager && cd ~/homelab-manager && curl -fsSLo compose.yaml https://raw.githubusercontent.com/StikaCZ/homelab-manager/main/docker/compose.yaml && docker compose up -d

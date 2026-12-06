@@ -27,7 +27,8 @@
     "active": true,
     "targets": [
       "appimage",
-      "deb"
+      "deb",
+      "rpm"
     ],
     "icon": [
       "icons/32x32.png",
@@ -42,6 +43,12 @@
       "deb": {
         "depends": [
           "openssh-client",
+          "rsync"
+        ]
+      },
+      "rpm": {
+        "depends": [
+          "openssh-clients",
           "rsync"
         ]
       }

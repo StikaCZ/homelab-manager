@@ -86,14 +86,18 @@ export function SecurityPage({ services, sshHost, lanIp, onGo, onOpenPanel, onSc
           fix: { kind: "command", cmd: ssh('printf "PermitRootLogin no\\n" | sudo tee /etc/ssh/sshd_config.d/01-homelab-root.conf >/dev/null && sudo sshd -t && sudo systemctl reload ssh && echo Done') } });
         break;
       case "auto_updates":
+        if (c.ok === null) break; // a Linux the app can't check updates on (Arch, Alpine…)
         add({ key: c.id, group: "Updates", title: "Security updates install by themselves", todo: "turn on automatic security updates", ok: !!c.ok, level: "warn", weight: 2,
-          why: "Debian fixes security holes all the time. This installs those fixes every day without you doing anything.",
-          fix: { kind: "command", cmd: ssh("sudo apt-get install -y unattended-upgrades && echo unattended-upgrades unattended-upgrades/enable_auto_updates boolean true | sudo debconf-set-selections && sudo dpkg-reconfigure -f noninteractive unattended-upgrades && echo Done") } });
+          why: "Linux gets security fixes all the time. This installs them every day without you doing anything.",
+          fix: { kind: "command", cmd: ssh(c.detail === "dnf"
+            ? "(sudo dnf install -y dnf-automatic || sudo dnf install -y dnf5-plugin-automatic) && (sudo systemctl enable --now dnf-automatic-install.timer 2>/dev/null || sudo systemctl enable --now dnf5-automatic.timer) && echo Done"
+            : "sudo apt-get install -y unattended-upgrades && echo unattended-upgrades unattended-upgrades/enable_auto_updates boolean true | sudo debconf-set-selections && sudo dpkg-reconfigure -f noninteractive unattended-upgrades && echo Done") } });
         break;
       case "pending_updates":
+        if (c.ok === null) break;
         add({ key: c.id, group: "Updates", title: c.ok ? "No security updates waiting" : `${c.detail} security update${c.detail === "1" ? "" : "s"} waiting`, todo: "install the waiting security updates", ok: !!c.ok, level: "warn", weight: 1,
           why: "These fix known problems. Installing takes a minute or two; game servers keep running.",
-          fix: { kind: "command", cmd: ssh("sudo apt-get update && sudo apt-get upgrade -y && echo Done") } });
+          fix: { kind: "command", cmd: ssh(r.checks.find((x) => x.id === "auto_updates")?.detail === "dnf" ? "sudo dnf upgrade -y --security && echo Done" : "sudo apt-get update && sudo apt-get upgrade -y && echo Done") } });
         break;
       case "mc_online_mode":
         add({ key: `${c.id}-${c.target}`, group: "Game servers", title: `${nameOf(c.target!)}: only real Minecraft accounts can join`, todo: `turn on online mode for ${nameOf(c.target!)}`, ok: !!c.ok, level: "bad", weight: 3,
