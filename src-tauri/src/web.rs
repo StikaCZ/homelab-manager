@@ -217,7 +217,7 @@ fn container_id() -> Option<String> {
 
 /// The folder with this container's compose.yaml, on the server, if the server is the one running it.
 async fn compose_dir() -> Option<String> {
-    let id = container_id()?;
+    let id = container_id().unwrap_or_else(|| "homelab-manager".into());
     let out = crate::ssh::run(format!("docker inspect -f '{{{{index .Config.Labels \"com.docker.compose.project.working_dir\"}}}}' {id} 2>/dev/null")).await.ok()?;
     let dir = out.trim().to_string();
     (dir.starts_with('/') && dir.len() < 300 && !dir.contains("..") && dir.chars().all(|c| c.is_ascii_alphanumeric() || "/_.- ".contains(c))).then_some(dir)
@@ -296,11 +296,9 @@ async fn upload_media(
     };
     let part = format!("{dest}.part");
     let remote = format!("cat > {} && mv -f {} {}", sh_quote(&part), sh_quote(&part), sh_quote(&dest));
-    let mut child = match tokio::process::Command::new("ssh")
-        .args(crate::ssh::identity_args())
-        .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "StrictHostKeyChecking=accept-new"])
-        .arg(crate::ssh::host())
-        .arg(&remote)
+    let (program, args) = crate::ssh::remote_argv(&crate::ssh::host(), &remote);
+    let mut child = match tokio::process::Command::new(program)
+        .args(args)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())

@@ -51,19 +51,43 @@ fn run_blocking(remote: &str, stdin: Option<&[u8]>) -> Result<String, String> {
 }
 
 /// Like run_blocking, but against an explicit host (used by the setup wizard).
+/// Local mode (web version installed on the server itself, see docker/install.sh):
+/// HM_LOCAL_USER names the server user, and commands run straight on the server
+/// (through its process 1, as that user) instead of over SSH. No SSH server,
+/// keys or network needed.
+pub(crate) fn local_user() -> Option<String> {
+    std::env::var("HM_LOCAL_USER").ok().filter(|u| {
+        !u.is_empty() && u.len() <= 32 && !u.starts_with('-') && u.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c))
+    })
+}
+
+/// The program and arguments that run `remote` on the server: over SSH, or directly in local mode.
+pub(crate) fn remote_argv(host: &str, remote: &str) -> (String, Vec<String>) {
+    if let Some(user) = local_user() {
+        let mut a: Vec<String> = ["-t", "1", "-m", "-u", "-i", "-n", "-p", "--", "su", "-", user.as_str(), "-s", "/bin/bash", "-c"].iter().map(|s| s.to_string()).collect();
+        a.push(remote.to_string());
+        return ("nsenter".into(), a);
+    }
+    let mut a = identity_args();
+    a.extend(["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "StrictHostKeyChecking=accept-new"].iter().map(|s| s.to_string()));
+    a.push(host.to_string());
+    a.push(remote.to_string());
+    ("ssh".into(), a)
+}
+
 pub(crate) fn run_blocking_on(host: &str, remote: &str, stdin: Option<&[u8]>) -> Result<String, String> {
-    let mut cmd = Command::new("ssh");
+    let (program, args) = remote_argv(host, remote);
+    let mut cmd = Command::new(&program);
     if let Some(sock) = find_agent() {
         cmd.env("SSH_AUTH_SOCK", sock);
     }
     let mut child = cmd
-        .args(identity_args())
-        .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "StrictHostKeyChecking=accept-new", host, remote])
+        .args(&args)
         .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("Couldn't run ssh: {e}"))?;
+        .map_err(|e| format!("Couldn't run {program}: {e}"))?;
     if let (Some(data), Some(mut pipe)) = (stdin, child.stdin.take()) {
         pipe.write_all(data)
             .map_err(|e| format!("Couldn't send data to ssh: {e}"))?;

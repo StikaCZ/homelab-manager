@@ -102,7 +102,7 @@ if ids:
             name = c.get("Name", "").lstrip("/")
             priv = (c.get("HostConfig") or {}).get("Privileged")
             sock = any("docker.sock" in (m.get("Source") or "") for m in c.get("Mounts") or [])
-            if priv or sock:
+            if (priv or sock) and name != "homelab-manager":   # the web version itself (local mode)
                 risky.append(name + (" (privileged)" if priv else " (controls Docker)"))
             if name == "vaultwarden":
                 env = (c.get("Config") or {}).get("Env") or []

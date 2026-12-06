@@ -40,7 +40,7 @@ RUN T=$(cat /target); \
 # 3. The image: the server, the pages and the tools it uses (ssh, rsync).
 FROM debian:bookworm-slim
 RUN apt-get update \
- && apt-get install -y --no-install-recommends openssh-client rsync ca-certificates \
+ && apt-get install -y --no-install-recommends openssh-client rsync ca-certificates util-linux \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --create-home --home-dir /data --uid 1000 homelab
 COPY --from=server /homelab-web /usr/local/bin/homelab-web
