@@ -120,20 +120,27 @@ def main(src, out):
     if not (100 < max_x < 20000 and 100 < max_y < 10000):
         raise ValueError("this doesn't look like a Terraria world file")
 
-    s = max(1, -(-max_x // 2400))  # keep the picture at most ~2400 px wide
-    ow, oh = -(-max_x // s), -(-max_y // s)
-    img = bytearray(ow * oh * 3)
-    filled = bytearray(ow * oh)
-    first_solid = [max_y] * ow
-    island_top = int(max_y * 0.18)  # floating islands live above this; the ground is below
+    # Full resolution: one pixel per block. Drawn column by column into three
+    # colour planes (column-major), so a run of the same block is one fast slice.
+    W, H = max_x, max_y
+    R, G, B = bytearray(W * H), bytearray(W * H), bytearray(W * H)
+    island_top = int(H * 0.18)  # floating islands live above this; the ground is below
+    hell = H - 200
+    # Sky: a gradient from deep blue at the top to pale near the ground.
+    horizon = max(1, int(H * 0.35))
+    sky = [(int(52 + 100 * min(1, y / horizon)), int(92 + 100 * min(1, y / horizon)), int(186 + 66 * min(1, y / horizon))) for y in range(H)]
+    SKY_R, SKY_G, SKY_B = bytes(c[0] for c in sky), bytes(c[1] for c in sky), bytes(c[2] for c in sky)
+    dim = lambda c, f: (int(c[0] * f), int(c[1] * f), int(c[2] * f))
+    wall_cache = {}
 
     p = sections[1]
-    tile_get, wall_get = TILE.get, WALL.get
-    for x in range(max_x):
-        sampled = x % s == 0
-        ox = x // s
+    tile_get = TILE.get
+    last_ground = int(H * 0.3)
+    for x in range(W):
+        runs = []
+        ground = H
         y = 0
-        while y < max_y:
+        while y < H:
             h1 = d[p]
             p += 1
             h2 = h3 = 0
@@ -158,9 +165,8 @@ def main(src, out):
                 if h3 & 8:
                     p += 1
                 colour = tile_get(t, DEFAULT_TILE)
-                # Ground starts at the first block below the floating islands' height.
-                if sampled and y >= island_top and first_solid[ox] == max_y:
-                    first_solid[ox] = y
+                if ground == H and y >= island_top:
+                    ground = y
             w = 0
             if h1 & 4:
                 w = d[p]
@@ -182,47 +188,65 @@ def main(src, out):
                 p += 2
             else:
                 rep = 0
-            if sampled:
-                if colour is None:
-                    if lq:
-                        colour = SHIMMER if h3 & 0x80 else LIQUID.get(lq, LIQUID[1])
-                    elif w:
-                        colour = wall_get(w, DEFAULT_WALL)
-                if colour is not None:
-                    r, g, bl = colour
-                    yy = -(-y // s) * s
-                    end = y + rep
-                    while yy <= end:
-                        i = (yy // s) * ow + ox
-                        filled[i] = 1
-                        img[3 * i] = r
-                        img[3 * i + 1] = g
-                        img[3 * i + 2] = bl
-                        yy += s
+            if colour is None:
+                if lq:
+                    colour = SHIMMER if h3 & 0x80 else LIQUID.get(lq, LIQUID[1])
+                    if w:
+                        colour = dim(colour, 0.85)
+                elif w:
+                    # Background walls darker than blocks, so the shapes stand out.
+                    colour = wall_cache.get(w)
+                    if colour is None:
+                        colour = wall_cache[w] = dim(WALL.get(w, DEFAULT_WALL), 0.72)
+            if colour is not None:
+                runs.append((y, rep + 1, colour))
             y += rep + 1
+
+        # A column with no blocks at all (e.g. modded blocks that aren't in this file):
+        # keep the ground where the last column had it, instead of sky all the way down.
+        if ground == H:
+            ground = last_ground
+        last_ground = ground
+        base = x * H
+        # Empty space: sky above the ground, cave below, the underworld at the bottom.
+        R[base:base + ground] = SKY_R[:ground]
+        G[base:base + ground] = SKY_G[:ground]
+        B[base:base + ground] = SKY_B[:ground]
+        if hell > ground:
+            n = hell - ground
+            R[base + ground:base + hell] = bytes((CAVE[0],)) * n
+            G[base + ground:base + hell] = bytes((CAVE[1],)) * n
+            B[base + ground:base + hell] = bytes((CAVE[2],)) * n
+        lo = max(ground, hell)
+        n = H - lo
+        R[base + lo:base + H] = bytes((HELL[0],)) * n
+        G[base + lo:base + H] = bytes((HELL[1],)) * n
+        B[base + lo:base + H] = bytes((HELL[2],)) * n
+        for y0, n, (r, g, bl) in runs:
+            a = base + y0
+            R[a:a + n] = bytes((r,)) * n
+            G[a:a + n] = bytes((g,)) * n
+            B[a:a + n] = bytes((bl,)) * n
         if x % 400 == 0:
-            say("drawing %d%%" % (x * 100 // max_x))
+            say("drawing %d%%" % (x * 100 // W))
 
-    # Empty space: sky above the ground, cave below, the underworld at the bottom.
-    hell = max_y - 200
-    for oy in range(oh):
-        y = oy * s
-        row = oy * ow
-        for ox in range(ow):
-            i = row + ox
-            if not filled[i]:
-                r, g, bl = SKY if y < first_solid[ox] else (HELL if y > hell else CAVE)
-                img[3 * i] = r
-                img[3 * i + 1] = g
-                img[3 * i + 2] = bl
-
-    raw = b"".join(b"\x00" + bytes(img[oy * ow * 3:(oy + 1) * ow * 3]) for oy in range(oh))
+    # Rows for the PNG: pick every H-th byte of each plane (fast slicing), then interleave.
+    comp = zlib.compressobj(6)
+    parts = []
+    row = bytearray(W * 3)
+    for y in range(H):
+        row[0::3] = R[y::H]
+        row[1::3] = G[y::H]
+        row[2::3] = B[y::H]
+        parts.append(comp.compress(b"\x00" + bytes(row)))
+    parts.append(comp.flush())
+    idat = b"".join(parts)
 
     def chunk(kind, data):
         c = kind + data
         return struct.pack(">I", len(data)) + c + struct.pack(">I", zlib.crc32(c) & 0xFFFFFFFF)
 
-    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", ow, oh, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b"")
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", W, H, 8, 2, 0, 0, 0)) + chunk(b"IDAT", idat) + chunk(b"IEND", b"")
     with open(out + ".tmp", "wb") as f:
         f.write(png)
     os.replace(out + ".tmp", out)

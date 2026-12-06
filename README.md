@@ -46,25 +46,63 @@ Pick **one**.
 
 ### Option B: Web version (any computer or phone)
 
-Runs in Docker on your server (Intel/AMD or ARM), and you open it in a browser.
-**On the server**, logged in as your normal user, run this one command:
+Runs in Docker **on the server it manages** (Intel/AMD or ARM), and you open it in a browser.
+Do these steps on the server, logged in as your normal user.
+
+**1. Install what it needs** (Debian, Ubuntu, Raspberry Pi OS; other Linux: same packages with your package manager):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/StikaCZ/homelab-manager/main/docker/install.sh | bash
+curl -fsSL https://get.docker.com | sudo sh            # Docker (skip if you have it)
+sudo apt install -y python3 cron                         # the app's helpers use these
+sudo usermod -aG docker $USER                            # let your user run Docker
+sudo mkdir -p /opt/homelab/backups && sudo chown -R $USER: /opt/homelab   # where your servers live
 ```
 
-It sets up everything for you (Docker if it's missing, SSH, the app's own login key), then prints the
-address to open, like `http://192.168.1.30:8080`. Open it and choose a password. That's it: no setup steps.
+Log out and back in once, so the Docker group applies.
 
-> Keep that port to your home network (or Tailscale). Don't put it on the internet: this page controls your server.
+**2. Make a folder and save this as `compose.yaml` in it** (for example `~/homelab-manager/compose.yaml`):
 
-<details>
-<summary>Or set it up by hand</summary>
+```yaml
+services:
+  homelab-manager:
+    image: ghcr.io/stikacz/homelab-manager:latest
+    container_name: homelab-manager
+    restart: unless-stopped
 
-Save [this compose file](https://raw.githubusercontent.com/StikaCZ/homelab-manager/main/docker/compose.yaml)
-on the server, run `docker compose up -d`, open `http://<server>:8080`, choose a password, and follow
-the setup: pick **A key just for this app** and run the command it shows **on the server**.
-</details>
+    # The app manages this machine directly (it runs your servers' commands as
+    # your user), so it shares the machine's network and processes.
+    network_mode: host
+    pid: host
+    privileged: true
+    user: "0:0"
+
+    environment:
+      HM_LOCAL_USER: "you"   # ← your username on this machine (type: whoami)
+      HM_PORT: "8080"        # ← the web page's port. If 8080 is already used, pick another (e.g. 8081).
+
+    volumes:
+      - ./data:/data         # settings and your password
+```
+
+**Change the two lines marked ←:**
+
+- `HM_LOCAL_USER`: your username. Type `whoami` to see it.
+- `HM_PORT`: the port for the web page. To check whether 8080 is free, run `ss -ltn | grep :8080`.
+  If that prints anything, it's taken: use another number, like `8081`.
+  (Because of `network_mode: host`, the port is set here, not with a `ports:` section.)
+
+**3. Start it:**
+
+```bash
+cd ~/homelab-manager && docker compose up -d
+```
+
+Open **`http://<the server's address>:8080`** (or your port) and choose a password. It finds the
+server's address and settings by itself, so there's no setup to do.
+
+> Keep the page on your home network (or Tailscale). Don't put it on the internet: it controls your server.
+
+**Updating:** press **Update** when the sidebar says a new version is out, or run `docker compose pull && docker compose up -d` in that folder.
 
 ---
 
@@ -105,8 +143,8 @@ Already have servers made with Docker Compose (Dockge, Portainer…)? **Add serv
 ## Updating
 
 - **Desktop app:** download the new version from [Releases](https://github.com/StikaCZ/homelab-manager/releases/latest) and install it the same way.
-- **Web version:** when there's a new version, the sidebar says so. Press **Update** and it restarts by itself.
-  (Running the install command again also updates it, and keeps your settings.)
+- **Web version:** when there's a new version, the sidebar says so. Press **Update** and it restarts by itself
+  (or run `docker compose pull && docker compose up -d` in its folder).
 
 ---
 

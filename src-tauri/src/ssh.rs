@@ -51,7 +51,7 @@ fn run_blocking(remote: &str, stdin: Option<&[u8]>) -> Result<String, String> {
 }
 
 /// Like run_blocking, but against an explicit host (used by the setup wizard).
-/// Local mode (web version installed on the server itself, see docker/install.sh):
+/// Local mode (web version running on the server itself, see docker/compose.yaml):
 /// HM_LOCAL_USER names the server user, and commands run straight on the server
 /// (through its process 1, as that user) instead of over SSH. No SSH server,
 /// keys or network needed.

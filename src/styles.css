@@ -1221,3 +1221,15 @@ code { background: var(--bg); border: 1px solid var(--border); color: var(--text
 .map-placeholder { gap: 10px; grid-auto-flow: column; }
 .map-big { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, 0.85); overflow: auto; cursor: zoom-out; display: flex; flex-direction: column; gap: 8px; padding: 16px; color: #ddd; }
 .map-big img { image-rendering: pixelated; height: calc(100vh - 60px); width: auto; max-width: none; align-self: flex-start; }
+
+/* Map viewer: drag + zoom */
+.panzoom { display: flex; flex-direction: column; gap: 8px; }
+.panzoom-box { position: relative; height: max(360px, calc(100vh - 330px)); overflow: hidden; border: 1px solid var(--border); border-radius: 12px; background: #0b0d10; cursor: grab; touch-action: none; user-select: none; }
+.panzoom-box:active { cursor: grabbing; }
+.panzoom-box img { position: absolute; left: 0; top: 0; transform-origin: 0 0; max-width: none; will-change: transform; backface-visibility: hidden; pointer-events: none; }
+.panzoom-tools { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.panzoom.full { position: fixed; inset: 0; z-index: 60; background: rgba(5, 7, 10, 0.96); padding: 12px; }
+.panzoom.full .panzoom-box { flex: 1; height: auto; }
+.panzoom.full .panzoom-tools .subtle { color: #bbb; }
+.panzoom:fullscreen { background: #05070a; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.panzoom:fullscreen .panzoom-box { flex: 1; height: auto; border-radius: 8px; }

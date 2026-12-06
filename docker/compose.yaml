@@ -1,17 +1,26 @@
-# Homelab Manager, web version.
-# 1. Save this file in its own folder, for example ~/homelab-manager/compose.yaml
-# 2. docker compose up -d
-# 3. Open http://<your server's address>:8080 and choose a password.
-# Update later with: docker compose pull && docker compose up -d
+# Homelab Manager, web version. Runs on the server it manages.
+#
+# Change the two lines marked ← below, then:  docker compose up -d
+# Open http://<this machine's address>:<HM_PORT> and choose a password.
+# Update later with:  docker compose pull && docker compose up -d
 services:
   homelab-manager:
     image: ghcr.io/stikacz/homelab-manager:latest
     container_name: homelab-manager
-    ports:
-      - "8080:8080"
-    volumes:
-      - data:/data
     restart: unless-stopped
 
-volumes:
-  data:
+    # The app manages this machine directly (it runs your servers' commands as
+    # your user), so it shares the machine's network and processes. That's why
+    # it runs as root and privileged inside the container. Keep the page on
+    # your home network or Tailscale; never put it on the internet.
+    network_mode: host
+    pid: host
+    privileged: true
+    user: "0:0"
+
+    environment:
+      HM_LOCAL_USER: "you"   # ← your username on this machine (type: whoami)
+      HM_PORT: "8080"        # ← the web page's port. If 8080 is already used, pick another (e.g. 8081).
+
+    volumes:
+      - ./data:/data         # settings and your password

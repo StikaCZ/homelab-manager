@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Film, ImagePlus, X } from "lucide-react";
 import { api, errorText, inWeb, LOGGED_OUT } from "./api";
 import type { AppSettings, AppUpdateInfo, ServerProbe, WebUpdateInfo } from "./types";
@@ -293,29 +293,36 @@ function BrandCard({ initial, onSaved }: { initial: Brand; onSaved: (b: Brand) =
   const [icon, setIcon] = useState(initial.icon || "server");
   const [color, setColor] = useState(initial.color || "blue");
   const [theme, setTheme] = useState(initial.theme || "midnight");
-  const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  const dirty = name !== initial.name || icon !== initial.icon || color !== initial.color || theme !== initial.theme;
+  const saved = useRef<Brand>({ name: initial.name, icon: initial.icon || "server", color: initial.color || "blue", theme: initial.theme || "midnight" });
 
-  async function save() {
-    setBusy(true);
-    setMsg(null);
-    try {
-      const b = { name: name.trim() || DEFAULT_NAME, icon, color, theme };
-      await api.brandSet(b.name, b.icon, b.color, b.theme);
-      setName(b.name);
-      onSaved(b);
-      setMsg("Saved.");
-    } catch (e) {
-      setMsg(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  }
+  // Saves by itself a moment after any change (no Save button to forget).
+  useEffect(() => {
+    const b = { name: name.trim() || DEFAULT_NAME, icon, color, theme };
+    const s0 = saved.current;
+    if (b.name === (s0.name.trim() || DEFAULT_NAME) && b.icon === s0.icon && b.color === s0.color && b.theme === s0.theme) return;
+    const t = setTimeout(async () => {
+      try {
+        await api.brandSet(b.name, b.icon, b.color, b.theme);
+        saved.current = b;
+        onSaved(b);
+        setMsg("Saved ✓");
+      } catch (e) {
+        setMsg(errorText(e));
+      }
+    }, name !== saved.current.name ? 700 : 250);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [name, icon, color, theme]);
+  useEffect(() => {
+    if (!msg?.startsWith("Saved")) return;
+    const t = setTimeout(() => setMsg(null), 2000);
+    return () => clearTimeout(t);
+  }, [msg]);
 
   return (
     <section className="nightly page-card">
-      <div className="nightly-head"><BrandMark icon={icon} color={color} /> <strong>{name.trim() || DEFAULT_NAME}</strong></div>
+      <div className="nightly-head"><BrandMark icon={icon} color={color} /> <strong>{name.trim() || DEFAULT_NAME}</strong> {msg && <span className="small subtle">{msg}</span>}</div>
       <div className="nightly-body">
         <label className="setting">
           <span className="setting-label">Name</span>
@@ -338,9 +345,8 @@ function BrandCard({ initial, onSaved }: { initial: Brand; onSaved: (b: Brand) =
         <h4 className="nightly-sub">Design</h4>
         <ThemePicker value={theme} color={color} onPick={(k) => { setTheme(k); applyTheme(k); }} />
         <div className="settings-actions">
-          <button className="btn play" disabled={busy || !dirty} onClick={save}>{busy ? <span className="spinner" /> : "Save"}</button>
+          <span className="small subtle">Changes save by themselves.</span>
           <button className="btn ghost" onClick={async () => { await api.welcomeReset(); location.reload(); }}>Show the welcome tour again</button>
-          {msg && <span className="small subtle">{msg}</span>}
         </div>
       </div>
     </section>

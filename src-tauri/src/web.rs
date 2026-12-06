@@ -464,7 +464,46 @@ async fn dispatch(name: &str, a: Value) -> Result<Value, String> {
 }
 
 /// Start the web server. HM_PORT (default 8080), HM_WEB_DIR (default /app/dist).
+/// Local mode (HM_LOCAL_USER set): fill in the settings the setup wizard would
+/// ask for, from the machine itself, so a plain compose file is all you need.
+async fn local_mode_setup() {
+    let Some(user) = crate::ssh::local_user() else { return };
+    let mut s = crate::settings::load();
+    let needs = s.lan_ip.is_empty() || s.server_home.is_empty() || !s.setup_done || s.ssh_host.is_empty();
+    if !needs {
+        return;
+    }
+    let out = crate::ssh::run(
+        "echo HOME=$HOME; echo HOST=$(hostname); \
+         echo IP=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<NF;i++) if ($i==\"src\") {print $(i+1); exit}}'); \
+         echo TS=$(tailscale ip -4 2>/dev/null | head -1)"
+            .into(),
+    )
+    .await;
+    let Ok(out) = out else {
+        eprintln!("Local mode: couldn't run commands as {user} on this machine. Check pid: host, privileged: true and user: \"0:0\" in compose.yaml.");
+        return;
+    };
+    let get = |k: &str| out.lines().find_map(|l| l.strip_prefix(&format!("{k}="))).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    if s.server_home.is_empty() {
+        s.server_home = get("HOME").unwrap_or_default();
+    }
+    if s.lan_ip.is_empty() {
+        s.lan_ip = get("IP").filter(|ip| crate::settings::is_home_ip(ip)).unwrap_or_default();
+    }
+    if s.tailscale_ip.is_empty() {
+        s.tailscale_ip = get("TS").unwrap_or_default();
+    }
+    if s.ssh_host.is_empty() {
+        s.ssh_host = format!("{user}@{}", get("HOST").unwrap_or_else(|| "this-server".into()));
+    }
+    s.setup_done = true;
+    let _ = crate::settings::save(&s);
+    println!("Local mode: managing this machine as {user} (address {}).", if s.lan_ip.is_empty() { "unknown" } else { &s.lan_ip });
+}
+
 pub async fn serve() {
+    tokio::spawn(local_mode_setup());
     let port: u16 = std::env::var("HM_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8080);
     let dir = PathBuf::from(std::env::var("HM_WEB_DIR").unwrap_or_else(|_| "/app/dist".into()));
     let pages = ServeDir::new(&dir).fallback(ServeFile::new(dir.join("index.html")));

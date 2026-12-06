@@ -159,24 +159,17 @@ async fn terraria() -> Result<GameMap, String> {
         TERRARIA_MAP.as_bytes().to_vec(),
     )
     .await?;
-    // Fresh picture -> send it; being drawn -> say so; otherwise start drawing it.
+    // Drawing takes a few seconds, so just do it when the picture is older than the world.
     let w = q(&path);
     let reply = ssh::run(format!(
         "W={w}; O={TM_OUT}; [ -f \"$W\" ] || {{ echo MISSING; exit 0; }}; \
-         if [ -f \"$O\" ] && [ \"$O\" -nt \"$W\" ]; then echo READY; base64 -w0 \"$O\"; \
-         elif pgrep -f 'python3 /opt/homelab/bin/[h]omelab-terraria-map' >/dev/null; then echo DRAWING; cat \"$O.status\" 2>/dev/null; \
-         elif [ -f \"$O.status\" ] && [ \"$O.status\" -nt \"$W\" ] && grep -q '^error' \"$O.status\"; then echo FAILED; cat \"$O.status\"; \
-         else nohup python3 {TM_SCRIPT} \"$W\" \"$O\" >/dev/null 2>&1 </dev/null & echo STARTED; fi"
+         if [ ! -f \"$O\" ] || [ \"$W\" -nt \"$O\" ]; then timeout 300 python3 {TM_SCRIPT} \"$W\" \"$O\" >/dev/null 2>&1; fi; \
+         if [ -f \"$O\" ]; then echo READY; base64 -w0 \"$O\"; else echo FAILED; cat \"$O.status\" 2>/dev/null || echo 'it stopped without saying why'; fi; true"
     ))
     .await?;
     let mut lines = reply.lines();
     match lines.next().unwrap_or("").trim() {
         "READY" => m.image = Some(format!("data:image/png;base64,{}", lines.next().unwrap_or("").trim())),
-        "DRAWING" | "STARTED" => {
-            m.drawing = true;
-            let pct = lines.next().and_then(|l| l.trim().strip_prefix("drawing ")).unwrap_or("").to_string();
-            m.note = Some(format!("Drawing the map{}… This takes a few seconds to a minute.", if pct.is_empty() { String::new() } else { format!(" ({pct})") }));
-        }
         "FAILED" => m.note = Some(format!("Couldn't draw the map: {}", lines.next().unwrap_or("").trim_start_matches("error: "))),
         "MISSING" => m.note = Some(format!("The world file isn't there: {path}")),
         _ => {}
