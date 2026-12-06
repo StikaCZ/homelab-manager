@@ -1271,6 +1271,23 @@ code { background: var(--bg); border: 1px solid var(--border); color: var(--text
   .font-grid { grid-template-columns: repeat(3, 1fr); }
   .panzoom-box { height: 60vh; }
   .events .ev-time { display: none; }
+  /* Stats: two per row instead of a whole screen of boxes. */
+  .tiles { grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+  .tile { padding: 10px 12px; }
+  .tile-value { font-size: 18px; }
+  .tile .subtle, .tile-sub { font-size: 11px; }
+  /* Top bar: title next to the menu button, then one tidy row of buttons. */
+  .topbar-right { width: 100%; justify-content: flex-start; gap: 8px; }
+  .topbar-right .btn { flex: 0 0 auto; }
+  .topbar-right .btn.play { margin-left: auto; }
+  /* A text box and its button stay on one line. */
+  .install-row { flex-wrap: nowrap; align-items: center; }
+  .install-row .search, .install-row .search.wide { flex: 1; width: auto; min-width: 0; }
+  /* Breathing room between sections. */
+  .maint-heading, .section-title { margin-top: 18px; }
+  .maint > .maint-heading:first-child, .maint > section:first-child .maint-heading { margin-top: 0; }
+  .admin-buttons .btn { flex: 1 1 auto; }
+  .jf-strip .btn { min-height: 32px; }
   .mod-row { flex-wrap: wrap; }
   pre, .update-log, .console-reply { white-space: pre-wrap; overflow-wrap: anywhere; }
 }
