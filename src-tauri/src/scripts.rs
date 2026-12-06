@@ -18,6 +18,7 @@ fn scripts() -> Vec<(&'static str, String)> {
         (crate::statuspage::GEN_PATH, crate::statuspage::GENERATOR.to_string()),
         (crate::autoupdate::SCRIPT_PATH, crate::autoupdate::script()),
         (crate::upnp::SCRIPT_PATH, crate::upnp::SCRIPT.to_string()),
+        ("/opt/homelab/bin/homelab-gamewatch", include_str!("gamewatch.py").to_string()),
     ]
 }
 

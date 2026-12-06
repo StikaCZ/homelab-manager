@@ -8,6 +8,7 @@ mod catalog;
 mod disk;
 mod docker;
 mod game;
+mod gamewatch;
 mod health;
 mod history;
 mod ipban;
@@ -52,6 +53,9 @@ pub fn run() {
             weekly::summary_get,
             weekly::summary_set,
             weekly::summary_send_now,
+            gamewatch::gamewatch_get,
+            gamewatch::gamewatch_set,
+            gamewatch::gamewatch_check,
             autoupdate::autoupdate_get,
             autoupdate::autoupdate_set,
             autoupdate::autoupdate_run_now,

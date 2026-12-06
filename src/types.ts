@@ -496,3 +496,16 @@ export interface GameMap {
   /** The picture is being drawn: look again in a few seconds. */
   drawing?: boolean;
 }
+
+/** Update notifications (Alerts page). */
+export interface GameWatch {
+  enabled: boolean;
+  wipe: boolean;
+  phone: boolean;
+  discord: boolean;
+}
+export interface GameWatchStatus {
+  config: GameWatch;
+  hasPhone: boolean;
+  hasDiscord: boolean;
+}

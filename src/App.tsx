@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, Fragment } from "react";
-import { ArrowUpCircle, Archive, Bell, Clock, HardDrive, Megaphone, Paintbrush, Plus, RefreshCw, Server, Settings as SettingsIcon, ShieldCheck } from "lucide-react";
+import { ArrowUpCircle, Archive, Bell, Menu, Clock, HardDrive, Megaphone, Paintbrush, Plus, RefreshCw, Server, Settings as SettingsIcon, ShieldCheck } from "lucide-react";
 import { api, errorText, inTauri, inWeb } from "./api";
 import { HostStatsBar } from "./HostStatsBar";
 import { NightlyBar } from "./NightlyBar";
@@ -22,6 +22,7 @@ import { JoinNotifyCard } from "./JoinNotifyCard";
 import { JellyfinStrip } from "./JellyfinStrip";
 import { BrandMark, applyColor, applyTheme, colorHex } from "./brand";
 import { CustomiseDialog } from "./CustomiseDialog";
+import { GameUpdatesCard } from "./GameUpdatesCard";
 import { applyLook, applyTint, arrange, readUi, showWallpaper, type UiPrefs } from "./ui";
 import { LiveBackground, VideoBackground } from "./LiveBackground";
 import { LIVE, openWallpaper } from "./wallpapers";
@@ -145,6 +146,9 @@ export default function App() {
   // Look, server cards and dashboard layout (Settings → Look, Servers → Customise).
   const ui = readUi(cfg?.ui);
   const [customising, setCustomising] = useState(false);
+  // Phones: the sidebar is a menu that slides in, and closes when you pick a page.
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => setMenuOpen(false), [page]);
   const [showHidden, setShowHidden] = useState(false);
   const saveUi = (next: UiPrefs) => {
     setCfg((c) => (c ? { ...c, ui: next } : c));
@@ -460,7 +464,8 @@ export default function App() {
 
   return (
     <div className="app">
-      <aside className="sidebar">
+      {menuOpen && <div className="menu-backdrop" onClick={() => setMenuOpen(false)} />}
+      <aside className={`sidebar ${menuOpen ? "open" : ""}`}>
         <div className="brand">
           <BrandMark icon={cfg?.icon ?? "server"} color={cfg?.color ?? "blue"} />
           <span className="brand-name">{cfg?.name || "Homelab"}</span>
@@ -496,7 +501,8 @@ export default function App() {
         {ui.look.background === "live" && <LiveBackground key={`${cfg?.theme ?? "midnight"}-${tint ?? ""}`} kind={ui.look.live} accent={accent} />}
         {ui.look.background === "wallpaper" && wall?.kind === "video" && <VideoBackground src={wall.url} />}
         <header className="topbar">
-          <div>
+          <button className="btn ghost icon-btn menu-btn" aria-label="Menu" onClick={() => setMenuOpen(true)}><Menu size={18} /></button>
+          <div className="topbar-title">
             <h1>{title}</h1>
             <p className="subtle">{subtitle}</p>
           </div>
@@ -573,6 +579,7 @@ export default function App() {
             <AlertsBar connected={conn.kind === "ok"} onOpenUrl={(u) => api.openUrl(u)} alwaysOpen />
             <JoinNotifyCard />
             <WeeklySummaryCard homelabName={cfg?.name ?? ""} />
+            <GameUpdatesCard />
           </>
         )}
         {page === "schedules" && !disconnected && services && (

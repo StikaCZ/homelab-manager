@@ -1,5 +1,5 @@
 import type { UiPrefs } from "./ui";
-import type { Action, AlertChecks, AlertsStatus, AppKey, BlockedIp, StatusConfig, StatusInfo, AppSettings, SetupCheck, JellyfinStatus, PlayerHistory, Backup, CatalogTemplate, DiskReport, Schedule, ServerProbe, LastCopy, OffsiteStatus, GameSettings, NewWorld, ConnectionInfo, McInfo, McMod, NightlyStatus, PlayersSnapshot, RustPlugin, Service, Stats, TmodMod, VersionInfo, WorkshopItem, AppUpdateInfo, HealthIssue, PublicStatus, MediaItem, MediaProgress, JfDashboard, JoinNotify, JoinNotifyStatus, SummaryConfig, SummaryStatus, AutoUpdateConfig, AutoUpdateStatus, SecurityReport, AdoptCandidate, WebUpdateInfo, RouterStatus, GameMap } from "./types";
+import type { Action, AlertChecks, AlertsStatus, AppKey, BlockedIp, StatusConfig, StatusInfo, AppSettings, SetupCheck, JellyfinStatus, PlayerHistory, Backup, CatalogTemplate, DiskReport, Schedule, ServerProbe, LastCopy, OffsiteStatus, GameSettings, NewWorld, ConnectionInfo, McInfo, McMod, NightlyStatus, PlayersSnapshot, RustPlugin, Service, Stats, TmodMod, VersionInfo, WorkshopItem, AppUpdateInfo, HealthIssue, PublicStatus, MediaItem, MediaProgress, JfDashboard, JoinNotify, JoinNotifyStatus, SummaryConfig, SummaryStatus, AutoUpdateConfig, AutoUpdateStatus, SecurityReport, AdoptCandidate, WebUpdateInfo, RouterStatus, GameMap, GameWatch, GameWatchStatus } from "./types";
 
 /** True inside the Tauri window; false in a plain browser (design preview). */
 export const inTauri = "__TAURI_INTERNALS__" in window;
@@ -160,6 +160,10 @@ export interface Api {
   playersTool(game: string, tool: string, id: string, name: string, text: string): Promise<string>;
   /** Map tab: seed, map picture and links for a game. */
   gameMap(id: string): Promise<GameMap>;
+  /** Update notifications: get / save / check now (returns what it found). */
+  gamewatchGet(): Promise<GameWatchStatus>;
+  gamewatchSet(config: GameWatch): Promise<void>;
+  gamewatchCheck(config: GameWatch): Promise<string>;
   openUrl(url: string): Promise<void>;
 }
 
@@ -291,6 +295,9 @@ const real: Api = {
   playersAction: (game, action, id, name, reason) => invoke("players_action", { game, action, id, name, reason }),
   playersTool: (game, tool, id, name, text) => invoke("players_tool", { game, tool, id, name, text }),
   gameMap: (id) => invoke("game_map", { id }),
+  gamewatchGet: () => invoke("gamewatch_get"),
+  gamewatchSet: (config) => invoke("gamewatch_set", { config }),
+  gamewatchCheck: (config) => invoke("gamewatch_check", { config }),
   mcUploadMod: async (file) => {
     const core = await import("@tauri-apps/api/core");
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -433,6 +440,7 @@ const mockAdopt: AdoptCandidate[] = [
 ];
 
 const mockRouter: Record<string, RouterStatus> = {};
+const mockWatch: GameWatch = { enabled: false, wipe: true, phone: true, discord: false };
 
 const mock: Api = {
   async mediaPick(folders) {
@@ -1030,6 +1038,18 @@ const mock: Api = {
       actions: game === "minecraft" ? ["kick", "ban", "unban", "whitelist_add", "whitelist_remove"] : game === "rust" ? ["kick", "ban", "unban"] : ["kick", "ban"],
       notes: game === "terraria" ? ["The console pipe isn't set up yet, so the live list and kick/ban can't work. See \"Terraria console\" in the README (one restart)."] : [],
     };
+  },
+  async gamewatchGet() {
+    await sleep(300);
+    return { config: { ...mockWatch }, hasPhone: true, hasDiscord: false };
+  },
+  async gamewatchSet(config) {
+    await sleep(600);
+    Object.assign(mockWatch, config);
+  },
+  async gamewatchCheck() {
+    await sleep(1500);
+    return "Terraria: tModLoader v2026.10.3.1 is out\n   You have v2026.9.2.0. Steam updates players' tModLoader by itself, so update the server too.\nJellyfin has an update\n   A newer version is available.";
   },
   async gameMap(id) {
     await sleep(600);
