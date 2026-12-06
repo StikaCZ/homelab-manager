@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { FolderInput } from "lucide-react";
-import { api, copyText, errorText } from "./api";
+import { api, errorText } from "./api";
 import type { AdoptCandidate } from "./types";
 
 interface Props {
@@ -10,11 +10,13 @@ interface Props {
   onAdded: (message: string) => void;
 }
 
-/** "Servers you already have": find compose stacks outside /opt/homelab and move them in. */
+/** "Servers you already have": add Docker Compose servers where they are, by folder. */
 export function AdoptForm({ busy, setBusy, onBack, onAdded }: Props) {
   const [list, setList] = useState<AdoptCandidate[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [moving, setMoving] = useState<string | null>(null);
+  const [adding, setAdding] = useState<string | null>(null);
+  const [dir, setDir] = useState("");
+  const [start, setStart] = useState(true);
 
   const scan = () => {
     setList(null);
@@ -23,17 +25,17 @@ export function AdoptForm({ busy, setBusy, onBack, onAdded }: Props) {
   };
   useEffect(scan, []);
 
-  async function move(c: AdoptCandidate) {
+  async function run(key: string, call: () => Promise<string>) {
     setBusy(true);
-    setMoving(c.project);
+    setAdding(key);
     setError(null);
     try {
-      onAdded(await api.adoptRun(c.project));
+      onAdded(await call());
     } catch (e) {
       setError(errorText(e));
     } finally {
       setBusy(false);
-      setMoving(null);
+      setAdding(null);
     }
   }
 
@@ -47,75 +49,72 @@ export function AdoptForm({ busy, setBusy, onBack, onAdded }: Props) {
         <div>
           <h2>Servers you already have</h2>
           <span className="subtle small">
-            Servers started with Docker Compose somewhere else (for example by Dockge or Portainer). Moving one into
-            /opt/homelab keeps its data and settings; it's stopped for a few seconds while it moves.
+            Servers you run with Docker Compose show up in the app by themselves, wherever their folder is. Their files
+            stay where they are; nothing is moved.
           </span>
         </div>
       </div>
       {error && <div className="logs-error">{error}</div>}
-      {!list && !error && <p className="subtle"><span className="spinner" /> Looking for servers…</p>}
-      {list && list.length === 0 && <p className="subtle">Nothing found: every Docker Compose server on this machine is already in the app.</p>}
+
+      <form
+        className="adopt-manual"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (dir.trim()) run("manual", () => api.adoptAdd(dir, start));
+        }}
+      >
+        <label className="small">
+          <strong>Add a folder</strong>
+          <span className="subtle"> · the folder that has the compose file in it (run <code>pwd</code> there to see it)</span>
+        </label>
+        <div className="adopt-manual-row">
+          <input
+            value={dir}
+            onChange={(e) => setDir(e.target.value)}
+            placeholder="/home/you/pihole"
+            spellCheck={false}
+            autoCapitalize="off"
+            autoCorrect="off"
+            disabled={busy}
+          />
+          <button className="btn play small" disabled={busy || !dir.trim()}>
+            {adding === "manual" ? <><span className="spinner" /> Adding…</> : "Add"}
+          </button>
+        </div>
+        <label className="check small">
+          <input type="checkbox" checked={start} onChange={(e) => setStart(e.target.checked)} disabled={busy} /> Start it too
+        </label>
+      </form>
+
+      <h4 className="adopt-sub">Found on the server, not running yet</h4>
+      {!list && !error && <p className="subtle"><span className="spinner" /> Looking for compose folders…</p>}
+      {list && list.length === 0 && <p className="subtle small">Nothing found. Every compose folder in the usual places is already in the app; type a folder above for anything else.</p>}
 
       {ready.map((c) => (
         <div key={c.dir} className="adopt-row">
           <div className="adopt-info">
             <strong>{c.project}</strong>
-            <span className="subtle small">
-              {c.dir} · {c.running > 0 ? `running (${c.containers.length} container${c.containers.length === 1 ? "" : "s"})` : "stopped"}
-            </span>
+            <span className="subtle small">{c.dir}/{c.file}</span>
           </div>
-          {c.needsSudo ? (
-            <SudoCommand cmd={c.sudoCommand ?? ""} />
-          ) : (
-            <button className="btn play small" disabled={busy} onClick={() => move(c)}>
-              {moving === c.project ? <><span className="spinner" /> Moving…</> : "Move into the app"}
-            </button>
-          )}
+          <button className="btn play small" disabled={busy} onClick={() => run(c.project, () => api.adoptRun(c.project))}>
+            {adding === c.project ? <><span className="spinner" /> Adding…</> : "Add"}
+          </button>
         </div>
       ))}
 
-      {blocked.length > 0 && (
-        <>
-          <h4 className="adopt-sub">Can't be moved automatically</h4>
-          {blocked.map((c) => (
-            <div key={c.dir} className="adopt-row blocked">
-              <div className="adopt-info">
-                <strong>{c.project}</strong>
-                <span className="subtle small">{c.dir}</span>
-                <span className="small fail-text">Because {c.problems.join(", and ")}.</span>
-              </div>
-            </div>
-          ))}
-          <p className="subtle small">You can still add these by pasting their compose file under "Your own compose file".</p>
-        </>
-      )}
+      {blocked.map((c) => (
+        <div key={c.dir} className="adopt-row blocked">
+          <div className="adopt-info">
+            <strong>{c.project}</strong>
+            <span className="subtle small">{c.dir}</span>
+            <span className="small fail-text">Can't be added: {c.problems.join(", and ")}.</span>
+          </div>
+        </div>
+      ))}
 
       <div className="dialog-actions">
         <button type="button" className="btn ghost" onClick={onBack} disabled={busy}>Back</button>
         <button type="button" className="btn ghost" onClick={scan} disabled={busy || !list}>Look again</button>
-      </div>
-    </div>
-  );
-}
-
-/** Folders owned by root need sudo, which the app never uses: show the command instead. */
-function SudoCommand({ cmd }: { cmd: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="adopt-sudo">
-      <span className="small subtle">Its folder belongs to root, so run this once on the server (asks for your password), then press Look again:</span>
-      <div className="copy-cmd">
-        <code>{cmd}</code>
-        <button
-          className="btn small ghost"
-          onClick={async () => {
-            await copyText(cmd);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1500);
-          }}
-        >
-          {copied ? "Copied ✓" : "Copy"}
-        </button>
       </div>
     </div>
   );

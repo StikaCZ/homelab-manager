@@ -31,6 +31,7 @@ exec 8>/tmp/homelab-autoupdate.lock; flock -n 8 || exit 0
 exec 9>/tmp/homelab-backup.lock; flock -w 3600 9 || exit 0
 
 __BACKUP__
+__HM_SH__
 
 now() { date '+%F %T'; }
 log() { printf '%s\t%s\t%s\t%s\n' "$(now)" "$1" "$2" "${3:-}" >> "$LOG"; }
@@ -42,29 +43,29 @@ except Exception: pass' "$1" 2>/dev/null
 
 updated=""; failed=""
 for id in $SERVERS; do
-  dir=/opt/homelab/$id
-  [ -f "$dir/compose.yaml" ] || continue
+  dir=$(hm_dir "$id")
+  [ -d "$dir" ] || continue
   who=$(online "$id")
   if [ -n "$who" ]; then log SKIPPED "$id" "players online: $who"; continue; fi
   cd "$dir" || continue
-  if ! docker compose pull -q >/tmp/hm-au.log 2>&1; then
+  if ! docker compose -p "$id" pull -q >/tmp/hm-au.log 2>&1; then
     log FAILED "$id" "$(tail -1 /tmp/hm-au.log)"; failed="$failed $id"; continue
   fi
   changed=""
-  for c in $(docker compose ps -a -q 2>/dev/null); do
+  for c in $(docker compose -p "$id" ps -a -q 2>/dev/null); do
     img=$(docker inspect -f '{{.Config.Image}}' "$c")
     [ "$(docker inspect -f '{{.Image}}' "$c")" != "$(docker image inspect -f '{{.Id}}' "$img" 2>/dev/null)" ] && changed=1
   done
   if [ -z "$changed" ]; then log UP-TO-DATE "$id"; continue; fi
-  running=$(docker compose ps -q --status running 2>/dev/null)
-  names=$(docker compose ps -a --format '{{.Name}}' | tr '\n' ' ')
+  running=$(docker compose -p "$id" ps -q --status running 2>/dev/null)
+  names=$(docker compose -p "$id" ps -a --format '{{.Name}}' | tr '\n' ' ')
   if ! out=$(backup_one "$id" "$names" 2>&1); then
     log FAILED "$id" "backup failed, not updated: $(echo "$out" | tail -1)"; failed="$failed $id"; continue
   fi
   if [ -n "$running" ]; then
-    docker compose up -d >/tmp/hm-au.log 2>&1 || { log FAILED "$id" "$(tail -1 /tmp/hm-au.log)"; failed="$failed $id"; continue; }
+    docker compose -p "$id" up -d >/tmp/hm-au.log 2>&1 || { log FAILED "$id" "$(tail -1 /tmp/hm-au.log)"; failed="$failed $id"; continue; }
   else
-    docker compose up --no-start >/dev/null 2>&1   # was stopped: stays stopped, new version next start
+    docker compose -p "$id" up --no-start >/dev/null 2>&1   # was stopped: stays stopped, new version next start
   fi
   log UPDATED "$id"; updated="$updated $id"
 done
@@ -113,7 +114,7 @@ pub struct AutoUpdateStatus {
 }
 
 pub(crate) fn script() -> String {
-    SCRIPT.replace("__BACKUP__", &crate::nightly::backup_function())
+    SCRIPT.replace("__BACKUP__", &crate::nightly::backup_function()).replace("__HM_SH__", crate::docker::HM_SH)
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]

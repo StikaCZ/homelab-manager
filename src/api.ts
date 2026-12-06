@@ -125,6 +125,7 @@ export interface Api {
   /** Servers outside /opt/homelab that could be moved in. */
   adoptScan(): Promise<AdoptCandidate[]>;
   adoptRun(project: string): Promise<string>;
+  adoptAdd(dir: string, start: boolean): Promise<string>;
   catalogAdd(template: string, values: Record<string, string>, start: boolean): Promise<string>;
   catalogRemove(id: string): Promise<string>;
   gameSettings(id: string): Promise<GameSettings>;
@@ -261,6 +262,7 @@ const real: Api = {
   catalogAddCustom: (id, compose, env, start) => invoke("catalog_add_custom", { id, compose, env, start }),
   adoptScan: () => invoke("adopt_scan"),
   adoptRun: (project) => invoke("adopt_run", { project }),
+  adoptAdd: (dir, start) => invoke("adopt_add", { dir, start }),
   catalogAdd: (template, values, start) => invoke("catalog_add", { template, values, start }),
   catalogRemove: (id) => invoke("catalog_remove", { id }),
   gameSettings: (id) => invoke("game_settings", { id }),
@@ -434,9 +436,9 @@ const mockBackups: Record<string, Backup[]> = {
 };
 
 const mockAdopt: AdoptCandidate[] = [
-  { project: "portainer", dir: "/home/you/portainer", file: "docker-compose.yml", running: 1, containers: ["portainer"], problems: [], needsSudo: false, sudoCommand: null },
-  { project: "pihole", dir: "/opt/stacks/pihole", file: "compose.yaml", running: 1, containers: ["pihole"], problems: [], needsSudo: true, sudoCommand: "cd '/opt/stacks/pihole' && docker compose -p pihole -f 'compose.yaml' down && sudo mv '/opt/stacks/pihole' /opt/homelab/pihole && cd /opt/homelab/pihole && docker compose up -d" },
-  { project: "media", dir: "/home/you/media", file: "docker-compose.yml", running: 0, containers: [], problems: ["it uses folders outside its own (../), which would break when moved"], needsSudo: false, sudoCommand: null },
+  { project: "portainer", dir: "/home/you/portainer", file: "docker-compose.yml", problems: [] },
+  { project: "pihole", dir: "/opt/stacks/pihole", file: "compose.yaml", problems: [] },
+  { project: "My Media", dir: "/home/you/media", file: "docker-compose.yml", problems: ["its name (My Media) has characters the app can't use; add a line like  name: myserver  at the top of its compose file"] },
 ];
 
 const mockRouter: Record<string, RouterStatus> = {};
@@ -821,9 +823,18 @@ const mock: Api = {
   async adoptRun(project) {
     await sleep(2500);
     const c = mockAdopt.find((x) => x.project === project);
-    if (!c) throw "That server wasn't found any more. Scan again.";
-    mockServices.push({ id: project, containers: c.containers, name: project, url: null, state: c.running ? "running" : "stopped", status: c.running ? "Up 1 second" : "Exited (0)", image: project, ports: [] });
-    return `${project} moved to /opt/homelab/${project}${c.running ? " and started again" : ""}. It now gets backups, logs, updates and alerts like the others.`;
+    if (!c) throw "That server wasn't found any more. Look again.";
+    mockServices.push({ id: project, containers: [project], name: project, url: null, state: "stopped", status: "Created", image: project, ports: [], dir: c.dir });
+    return `${project} added from ${c.dir} (press Start when you want it running). Its files stay where they are, and it gets backups, logs, updates and alerts like the others.`;
+  },
+  async adoptAdd(dir, start) {
+    await sleep(2000);
+    const d = dir.trim().replace(/\/(docker-)?compose\.ya?ml$/, "").replace(/\/+$/, "");
+    if (!d.startsWith("/")) throw "Type the full path, starting with / (for example /home/you/pihole). Tip: run pwd in that folder.";
+    const id = d.split("/").pop()!.toLowerCase().replace(/[^a-z0-9_-]/g, "");
+    if (mockServices.some((s) => s.id === id)) return `${id} is already in the app.`;
+    mockServices.push({ id, containers: [id], name: id, url: null, state: start ? "running" : "stopped", status: start ? "Up 1 second" : "Created", image: id, ports: [], dir: d });
+    return `${id} added from ${d}${start ? " and started" : " (press Start when you want it running)"}. Its files stay where they are, and it gets backups, logs, updates and alerts like the others.`;
   },
   async catalogAddCustom(id, compose, _env, start) {
     await sleep(2000);

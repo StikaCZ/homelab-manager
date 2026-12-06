@@ -32,11 +32,13 @@ pub struct Backup {
 
 const UPDATE_SCRIPT: &str = r#"
 set -u
-F=/opt/homelab/__ID__/compose.yaml
-before=$(docker compose -f "$F" images -q 2>/dev/null | sort | tr '\n' ' ')
-docker compose -f "$F" pull -q || exit 1
-docker compose -f "$F" up -d >/dev/null 2>/tmp/hm-up.err || { tail -3 /tmp/hm-up.err >&2; exit 1; }
-after=$(docker compose -f "$F" images -q 2>/dev/null | sort | tr '\n' ' ')
+ID=__ID__
+__HM_SH__
+D=$(hm_dir "$ID")
+before=$(dc images -q 2>/dev/null | sort | tr '\n' ' ')
+dc pull -q || exit 1
+dc up -d >/dev/null 2>/tmp/hm-up.err || { tail -3 /tmp/hm-up.err >&2; exit 1; }
+after=$(dc images -q 2>/dev/null | sort | tr '\n' ' ')
 if [ "$before" = "$after" ]; then echo same; else echo updated; fi
 "#;
 
@@ -46,7 +48,8 @@ pub(crate) const COMMON: &str = r#"
 set -u
 ID=__ID__
 NAMES="__NAMES__"
-F=/opt/homelab/$ID/compose.yaml
+__HM_SH__
+D=$(hm_dir "$ID")
 DEST=/opt/homelab/backups/$ID
 PATHS=""; SKIP=0
 for n in $NAMES; do
@@ -64,16 +67,16 @@ if [ -z "$(echo $PATHS)" ]; then
   echo "Nothing to back up: this service has no data folders." >&2; exit 1
 fi
 VF=""; for n in $NAMES; do VF="$VF --volumes-from $n"; done
-RUNNING=$(docker compose -f "$F" ps -q --status running | wc -l)
+RUNNING=$(dc ps -q --status running | wc -l)
 "#;
 
 pub(crate) const BACKUP_SCRIPT: &str = r#"
 mkdir -p "$DEST" || exit 1
 FILE="$ID-$(date +%Y%m%d-%H%M%S).tar.gz"
-[ "$RUNNING" -gt 0 ] && docker compose -f "$F" stop >/dev/null 2>&1
+[ "$RUNNING" -gt 0 ] && dc stop >/dev/null 2>&1
 docker run --rm $VF -v "$DEST":/backup alpine:3 tar czf "/backup/$FILE" $PATHS 2>/tmp/hm-backup.err
 RC=$?
-[ "$RUNNING" -gt 0 ] && docker compose -f "$F" start >/dev/null 2>&1
+[ "$RUNNING" -gt 0 ] && dc start >/dev/null 2>&1
 if [ $RC -ne 0 ]; then
   grep -v 'Removing leading' /tmp/hm-backup.err | tail -3 >&2
   docker run --rm -v "$DEST":/backup alpine:3 rm -f "/backup/$FILE"
@@ -88,8 +91,8 @@ echo "$FILE"
 const RESTORE_SCRIPT: &str = r#"
 FILE="__FILE__"
 [ -f "$DEST/$FILE" ] || { echo "Backup $FILE wasn't found on the server." >&2; exit 1; }
-[ "$RUNNING" -gt 0 ] && docker compose -f "$F" stop >/dev/null 2>&1
-start_again() { [ "$RUNNING" -gt 0 ] && docker compose -f "$F" start >/dev/null 2>&1; true; }
+[ "$RUNNING" -gt 0 ] && dc stop >/dev/null 2>&1
+start_again() { [ "$RUNNING" -gt 0 ] && dc start >/dev/null 2>&1; true; }
 
 # Safety copy of the current data (only the newest one is kept).
 SAFETY="$ID-before-restore-$(date +%Y%m%d-%H%M%S).tar.gz"
@@ -133,7 +136,7 @@ esac
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn update_service(id: String) -> Result<UpdateResult, String> {
     stack_containers(&id).await?;
-    let out = ssh::run_script(UPDATE_SCRIPT.replace("__ID__", &id)).await?;
+    let out = ssh::run_script(UPDATE_SCRIPT.replace("__ID__", &id).replace("__HM_SH__", crate::docker::HM_SH)).await?;
     Ok(UpdateResult { updated: out.trim().ends_with("updated") })
 }
 
@@ -142,6 +145,7 @@ pub async fn backup_service(id: String) -> Result<String, String> {
     let names = stack_containers(&id).await?;
     let script = [COMMON, BACKUP_SCRIPT]
         .concat()
+        .replace("__HM_SH__", crate::docker::HM_SH)
         .replace("__ID__", &id)
         .replace("__NAMES__", &names.join(" "))
         .replace("__KEEP_PLUS_ONE__", &(KEEP + 1).to_string());
@@ -157,6 +161,7 @@ pub async fn restore_backup(id: String, file: String) -> Result<(), String> {
     let names = stack_containers(&id).await?;
     let script = [COMMON, RESTORE_SCRIPT]
         .concat()
+        .replace("__HM_SH__", crate::docker::HM_SH)
         .replace("__ID__", &id)
         .replace("__NAMES__", &names.join(" "))
         .replace("__FILE__", &file);
@@ -225,10 +230,11 @@ mod tests {
 
     #[test]
     fn scripts_have_no_leftover_placeholders() {
-        let s = [COMMON, BACKUP_SCRIPT].concat().replace("__ID__", "n8n").replace("__NAMES__", "n8n").replace("__KEEP_PLUS_ONE__", "8");
+        let h = crate::docker::HM_SH;
+        let s = [COMMON, BACKUP_SCRIPT].concat().replace("__HM_SH__", h).replace("__ID__", "n8n").replace("__NAMES__", "n8n").replace("__KEEP_PLUS_ONE__", "8");
         assert!(!s.contains("__"));
-        let r = [COMMON, RESTORE_SCRIPT].concat().replace("__ID__", "n8n").replace("__NAMES__", "n8n").replace("__FILE__", "n8n-20261203-180731.tar.gz");
+        let r = [COMMON, RESTORE_SCRIPT].concat().replace("__HM_SH__", h).replace("__ID__", "n8n").replace("__NAMES__", "n8n").replace("__FILE__", "n8n-20261203-180731.tar.gz");
         assert!(!r.contains("__"));
-        assert!(!UPDATE_SCRIPT.replace("__ID__", "n8n").contains("__"));
+        assert!(!UPDATE_SCRIPT.replace("__ID__", "n8n").replace("__HM_SH__", h).contains("__"));
     }
 }

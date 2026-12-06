@@ -28,6 +28,8 @@ export interface Service {
   image: string;
   ports: string[];
   containers: string[];
+  /** The folder its compose file is in, wherever that is. */
+  dir?: string;
 }
 
 export interface HostStats {
@@ -460,13 +462,8 @@ export interface AdoptCandidate {
   project: string;
   dir: string;
   file: string;
-  running: number;
-  containers: string[];
-  /** Why it can't be moved in (empty = it can). */
+  /** Why it can't be added (empty = it can). */
   problems: string[];
-  needsSudo: boolean;
-  /** When needsSudo: the command to run on the server yourself. */
-  sudoCommand: string | null;
 }
 
 /** Web version: is there a newer release, and can it update itself? */

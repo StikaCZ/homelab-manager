@@ -59,6 +59,7 @@ export function OverviewView({ service: s, busy, usage, hasPlayers, hasMods, onA
           )}
           {s.ports.length > 0 && (<><dt>Ports</dt><dd>{s.ports.map((p) => <span key={p} className="chip">{p}</span>)}</dd></>)}
           <dt>Image</dt><dd className="mono subtle">{s.image}</dd>
+          {s.dir && (<><dt>Folder</dt><dd className="mono subtle">{s.dir}</dd></>)}
         </dl>
       </section>
 

@@ -220,7 +220,7 @@ mod tests {
 
     #[test]
     fn explains_locked_key() {
-        assert!(explain("you@1.2.3.4: Permission denied (publickey,password).").contains("ssh-add"));
+        assert!(explain("you@1.2.3.4: Permission denied (publickey,password).").contains("isn't unlocked"));
     }
 
     #[test]

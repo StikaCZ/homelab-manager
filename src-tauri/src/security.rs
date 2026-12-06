@@ -73,7 +73,8 @@ else:
 
 # --- Minecraft servers ---
 for sid in ("minecraft", "paper", "modpack"):
-    p = "/opt/homelab/%s/data/server.properties" % sid
+    wd = sh(["docker", "ps", "-a", "--filter", "label=com.docker.compose.project=" + sid, "--format", '{{.Label "com.docker.compose.project.working_dir"}}']).strip().splitlines()
+    p = "%s/data/server.properties" % (wd[0] if wd and wd[0].startswith("/") else "/opt/homelab/" + sid)
     if not os.path.exists(p):
         continue
     props = {}
@@ -151,12 +152,13 @@ pub async fn security_fix(action: String, target: String) -> Result<String, Stri
     match action.as_str() {
         "mc_online_mode" => {
             let t = MC.iter().find(|m| **m == target).ok_or("Unknown server.")?;
-            ssh::run(format!("sed -i 's/^online-mode=.*/online-mode=true/' /opt/homelab/{t}/data/server.properties")).await?;
+            let props = crate::docker::sh_q(&format!("{}/data/server.properties", crate::docker::stack_dir(t).await?));
+            ssh::run(format!("sed -i 's/^online-mode=.*/online-mode=true/' {props}")).await?;
             Ok("Online mode is on. Restart the server to apply it: only real Minecraft accounts can join after that.".into())
         }
         "mc_whitelist" => {
             let t = MC.iter().find(|m| **m == target).ok_or("Unknown server.")?;
-            let props = format!("/opt/homelab/{t}/data/server.properties");
+            let props = crate::docker::sh_q(&format!("{}/data/server.properties", crate::docker::stack_dir(t).await?));
             if *t == "minecraft" {
                 // Whitelist everyone who has played before, then switch it on live (no restart).
                 let names = ssh::run(format!(
@@ -191,9 +193,10 @@ pub async fn security_fix(action: String, target: String) -> Result<String, Stri
             if target != "vaultwarden" {
                 return Err("Unknown server.".into());
             }
-            ssh::run(
-                "cd /opt/homelab/vaultwarden && sed -i 's/SIGNUPS_ALLOWED: \"true\"/SIGNUPS_ALLOWED: \"false\"/' compose.yaml && docker compose up -d >/dev/null 2>&1 && echo ok".into(),
-            )
+            let dir = crate::docker::sh_q(&crate::docker::stack_dir("vaultwarden").await?);
+            ssh::run(format!(
+                "cd {dir} && for f in compose.yaml compose.yml docker-compose.yml docker-compose.yaml; do [ -f \"$f\" ] && sed -i 's/SIGNUPS_ALLOWED: \"true\"/SIGNUPS_ALLOWED: \"false\"/' \"$f\"; done; docker compose -p vaultwarden up -d >/dev/null 2>&1 && echo ok"
+            ))
             .await?;
             Ok("Sign-ups are closed. Existing accounts keep working; nobody new can make one.".into())
         }

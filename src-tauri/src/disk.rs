@@ -110,7 +110,7 @@ fn human_to_bytes(s: &str) -> u64 {
         "TB" => 1e12,
         _ => 1.0,
     };
-    (n * mult) as u64
+    (n * mult).round() as u64
 }
 
 fn parse_report(out: &str, list: &[(String, String)]) -> DiskReport {

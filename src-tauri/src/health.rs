@@ -33,10 +33,10 @@ tot=$(awk '/^MemTotal/{print $2}' /proc/meminfo); av=$(awk '/^MemAvailable/{prin
 used=$(( (tot - av) * 100 / tot ))
 [ "$used" -ge 92 ] && say warn memory - "Memory ${used}% used" "Stop a game server nobody is playing on, or new ones may fail to start."
 
-for dir in /opt/homelab/*/; do
-  [ -f "$dir/compose.yaml" ] || continue
-  id=$(basename "$dir")
-  for c in $(docker compose -f "$dir/compose.yaml" ps -a -q 2>/dev/null); do
+__HM_SH__
+STACKS=$(hm_stacks)
+for id in $STACKS; do
+  for c in $(docker ps -a -q --filter "label=com.docker.compose.project=$id" 2>/dev/null); do
     read -r name status code oom restarts <<<"$(docker inspect -f '{{.Name}} {{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}} {{.RestartCount}}' "$c" | sed 's#^/##')"
     if [ "$status" = restarting ]; then say bad crash "$id" "$name keeps crashing" "It's stuck restarting over and over. Its logs show why."
     elif [ "$oom" = true ]; then say bad crash "$id" "$name ran out of memory" "It was stopped because it used more memory than allowed."
@@ -56,7 +56,7 @@ if [ "$nightly" = 1 ]; then
   fi
   for d in /opt/homelab/backups/*/; do
     s=$(basename "$d"); [ "$s" = premigration ] && continue
-    [ -f "/opt/homelab/$s/compose.yaml" ] || continue
+    echo "$STACKS" | grep -qx "$s" || continue
     newest=$(find "$d" -maxdepth 1 -name '*.tar.gz' -printf '%T@\n' 2>/dev/null | sort -n | tail -1 | cut -d. -f1)
     [ -n "$newest" ] && [ $(( $(date +%s) - newest )) -gt 259200 ] && say warn backup "$s" "No backup of $s for $(( ($(date +%s) - newest) / 86400 )) days" "Nightly backups are on, but this one hasn't been saved lately."
   done
@@ -71,7 +71,7 @@ true
 
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn health_check() -> Result<Vec<Issue>, String> {
-    let out = ssh::run_script(SCRIPT.to_string()).await?;
+    let out = ssh::run_script(SCRIPT.replace("__HM_SH__", crate::docker::HM_SH)).await?;
     Ok(parse(&out))
 }
 

@@ -1,8 +1,10 @@
 //! Docker Compose stacks on the server.
 //!
-//! Safety model (deliberately simple): the app only manages stacks that live in
-//! /opt/homelab/<name>/compose.yaml, only runs the fixed commands below, and
-//! the stack name is checked before it goes anywhere near a shell.
+//! Any Docker Compose project on the machine is a "server", wherever its folder
+//! is (/opt/homelab/<name> for ones the app made, but also Dockge's /opt/stacks,
+//! ~/docker/…). Docker records each project's folder in a label, so commands run
+//! in that folder with `-p <name>`. Safety: only the fixed commands below run,
+//! names are checked, and folders with unusual characters are left alone.
 
 use std::collections::BTreeMap;
 
@@ -10,7 +12,34 @@ use serde::{Deserialize, Serialize};
 
 use crate::ssh;
 
-const STACK_ROOT: &str = "/opt/homelab";
+/// Where servers made by the app go (and where unlabelled ones are looked for).
+pub(crate) const STACK_ROOT: &str = "/opt/homelab";
+
+/// Shell helpers for server scripts (inserted where a script says __HM_SH__):
+///   hm_dir <name>   the folder of a compose project (Docker's label; else /opt/homelab/<name>)
+///   hm_stacks       every compose project's name, except this app itself
+///   dc <args>       docker compose for project $ID in its own folder (needs ID and D set)
+pub(crate) const HM_SH: &str = r#"hm_dir() { local d; d=$(docker ps -a --filter "label=com.docker.compose.project=$1" --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null | head -1); echo "${d:-/opt/homelab/$1}"; }
+hm_stacks() { docker ps -a --format '{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.project.working_dir"}}|{{.Image}}' 2>/dev/null | awk -F'|' '$1 != "" && $2 != "" && $3 !~ /stikacz\/homelab-manager/ {print $1}' | sort -u; }
+dc() { (cd "$D" && docker compose -p "$ID" "$@"); }"#;
+
+/// Folders we're willing to put in a shell command (between single quotes).
+pub(crate) fn safe_dir(d: &str) -> bool {
+    d.starts_with('/') && d.len() < 300 && !d.contains("..") && d.chars().all(|c| c.is_ascii_alphanumeric() || "/_.-+@ ".contains(c))
+}
+
+/// Single-quote for the remote shell.
+pub(crate) fn sh_q(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// A server's real folder (from the list of servers), or an error if it isn't one.
+pub(crate) async fn stack_dir(id: &str) -> Result<String, String> {
+    if !is_valid_id(id) {
+        return Err(format!("'{id}' isn't a valid service name."));
+    }
+    list_services().await?.into_iter().find(|s| s.id == id).map(|s| s.dir).ok_or_else(|| format!("'{id}' isn't one of your servers."))
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,8 +55,10 @@ pub struct ConnectionInfo {
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Service {
-    /// Compose project name (= folder name under /opt/homelab).
+    /// Compose project name.
     id: String,
+    /// The project's folder (where its compose file is).
+    dir: String,
     /// Display name from the `homelab.name` label, or the id.
     name: String,
     /// Web UI from the `homelab.url` label, if any.
@@ -89,13 +120,9 @@ pub async fn service_action(id: String, action: String) -> Result<(), String> {
         "restart" => "restart",
         _ => return Err(format!("Unknown action '{action}'.")),
     };
-    // Only act on stacks that really exist under /opt/homelab right now.
-    if !list_services().await?.iter().any(|s| s.id == id) {
-        return Err(format!("'{id}' isn't a stack in {STACK_ROOT}."));
-    }
-    ssh::run(format!("docker compose -f {STACK_ROOT}/{id}/compose.yaml {verb}"))
-        .await
-        .map(|_| ())
+    // Only act on servers that really exist right now, in their own folder.
+    let dir = stack_dir(&id).await?;
+    ssh::run(format!("cd {} && docker compose -p {id} {verb}", sh_q(&dir))).await.map(|_| ())
 }
 
 /// The last `lines` log lines of a stack (read-only). The UI polls this every
@@ -106,10 +133,8 @@ pub async fn get_logs(id: String, lines: u32) -> Result<String, String> {
         return Err(format!("'{id}' isn't a valid service name."));
     }
     let lines = lines.clamp(50, 5000);
-    let raw = ssh::run(format!(
-        "docker compose -f {STACK_ROOT}/{id}/compose.yaml logs --no-color --no-log-prefix --timestamps --tail {lines}"
-    ))
-    .await?;
+    // Logs don't need the compose file: Docker finds the project by its name.
+    let raw = ssh::run(format!("docker compose -p {id} logs --no-color --no-log-prefix --timestamps --tail {lines}")).await?;
     Ok(clean_log(&raw))
 }
 
@@ -145,7 +170,7 @@ fn clean_log(raw: &str) -> String {
     out
 }
 
-/// Container names of a stack that really exists in /opt/homelab, or an error.
+/// Container names of a server that really exists, or an error.
 /// Every maintenance action goes through this check first.
 pub(crate) async fn stack_containers(id: &str) -> Result<Vec<String>, String> {
     if !is_valid_id(id) {
@@ -155,7 +180,7 @@ pub(crate) async fn stack_containers(id: &str) -> Result<Vec<String>, String> {
     let svc = services
         .into_iter()
         .find(|s| s.id == id)
-        .ok_or_else(|| format!("'{id}' isn't a stack in {STACK_ROOT}."))?;
+        .ok_or_else(|| format!("'{id}' isn't one of your servers."))?;
     // Names are interpolated into a script, so be strict about them too.
     if let Some(bad) = svc.containers.iter().find(|n| {
         n.is_empty() || !n.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c))
@@ -198,6 +223,7 @@ fn parse_ports(raw: &str) -> Vec<String> {
 
 fn parse_services(out: &str) -> Vec<Service> {
     let mut by_id: BTreeMap<String, Vec<(PsLine, Option<String>, Option<String>)>> = BTreeMap::new();
+    let mut dirs: BTreeMap<String, String> = BTreeMap::new();
 
     for line in out.lines().filter(|l| !l.trim().is_empty()) {
         let Ok(ps) = serde_json::from_str::<PsLine>(line) else { continue };
@@ -205,13 +231,15 @@ fn parse_services(out: &str) -> Vec<Service> {
         let Some(project) = labels.get("com.docker.compose.project").map(|s| s.to_string()) else {
             continue;
         };
-        // Only stacks in /opt/homelab/<project> are ours to manage.
+        // Any compose project with a sensible folder; not this app itself (you'd
+        // be able to stop the page you're using).
         let dir = labels.get("com.docker.compose.project.working_dir").copied().unwrap_or("");
-        if dir != format!("{STACK_ROOT}/{project}") || !is_valid_id(&project) {
+        if !safe_dir(dir) || !is_valid_id(&project) || ps.image.contains("stikacz/homelab-manager") {
             continue;
         }
         let name = labels.get("homelab.name").map(|s| s.to_string());
         let url = labels.get("homelab.url").map(|s| s.to_string());
+        dirs.entry(project.clone()).or_insert_with(|| dir.to_string());
         by_id.entry(project).or_default().push((ps, name, url));
     }
 
@@ -240,6 +268,7 @@ fn parse_services(out: &str) -> Vec<Service> {
                     &containers.iter().map(|(c, ..)| c.ports.as_str()).collect::<Vec<_>>().join(", "),
                 ),
                 containers: containers.iter().map(|(c, ..)| c.names.clone()).collect(),
+                dir: dirs.get(&id).cloned().unwrap_or_else(|| format!("{STACK_ROOT}/{id}")),
                 id,
             }
         })
@@ -255,12 +284,17 @@ mod tests {
     const SAMPLE: &str = r#"{"Command":"\"/jellyfin/jellyfin\"","Image":"jellyfin/jellyfin:latest","Labels":"com.docker.compose.project=jellyfin,com.docker.compose.project.working_dir=/opt/homelab/jellyfin,homelab.name=Jellyfin,homelab.url=http://192.168.1.50:8096,com.docker.compose.service=jellyfin","Names":"jellyfin","Ports":"0.0.0.0:7359->7359/udp, [::]:7359->7359/udp, 0.0.0.0:8096->8096/tcp, [::]:8096->8096/tcp","State":"running","Status":"Up 2 hours (healthy)"}
 {"Image":"jacobsmile/tmodloader1.4:latest","Labels":"com.docker.compose.project=terraria,com.docker.compose.project.working_dir=/opt/homelab/terraria","Names":"terraria","Ports":"","State":"exited","Status":"Exited (0) 3 minutes ago"}
 {"Image":"something","Labels":"com.docker.compose.project=other,com.docker.compose.project.working_dir=/home/you/other","Names":"other","Ports":"","State":"running","Status":"Up"}
+{"Image":"ghcr.io/stikacz/homelab-manager:latest","Labels":"com.docker.compose.project=homelab-manager-web,com.docker.compose.project.working_dir=/home/you/homelab-manager-web","Names":"homelab-manager","Ports":"","State":"running","Status":"Up"}
+{"Image":"x","Labels":"com.docker.compose.project=weird,com.docker.compose.project.working_dir=/tmp/$(rm -rf ~)","Names":"weird","Ports":"","State":"running","Status":"Up"}
 not json"#;
 
     #[test]
-    fn parses_stacks_in_opt_homelab_only() {
+    fn parses_stacks_in_any_folder() {
         let s = parse_services(SAMPLE);
-        assert_eq!(s.len(), 2);
+        assert_eq!(s.len(), 3); // not the app itself, not the folder with odd characters
+        assert_eq!(s[1].id, "other");
+        assert_eq!(s[1].dir, "/home/you/other");
+        let s: Vec<_> = s.into_iter().filter(|x| x.id != "other").collect();
         assert_eq!(s[0].name, "Jellyfin");
         assert_eq!(s[0].state, "running");
         assert_eq!(s[0].url.as_deref(), Some("http://192.168.1.50:8096"));

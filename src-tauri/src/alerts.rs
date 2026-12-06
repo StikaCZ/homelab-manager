@@ -45,12 +45,12 @@ if [ "${1:-}" = "--test" ]; then
   send "Homelab test alert" default "white_check_mark" "Alerts from your homelab work."; exit $?
 fi
 exec 9>/tmp/homelab-alerts.lock; flock -n 9 || exit 0
+__HM_SH__
 
 # 1. Crashes, out-of-memory kills, restart loops (and recovery)
 if [ "${CHECK_CRASH:-1}" = 1 ]; then
-  for dir in /opt/homelab/*/; do
-    [ -f "$dir/compose.yaml" ] || continue
-    for c in $(docker compose -f "$dir/compose.yaml" ps -a -q 2>/dev/null); do
+  for id in $(hm_stacks); do
+    for c in $(docker ps -a -q --filter "label=com.docker.compose.project=$id" 2>/dev/null); do
       read -r name status code oom restarts <<<"$(docker inspect -f '{{.Name}} {{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}} {{.RestartCount}}' "$c" | sed 's#^/##')"
       key="c_$(echo "$name" | tr -c 'A-Za-z0-9_\n' '_')"
       prev_r=$(get "${key}_restarts"); prev_bad=$(get "${key}_bad")
@@ -113,9 +113,8 @@ fi
 
 # 6. Game servers going online/offline, posted to Discord for players
 if [ "${ANNOUNCE:-0}" = 1 ] && [ -n "${DISCORD_WEBHOOK:-}" ]; then
-  for dir in /opt/homelab/*/; do
-    [ -f "$dir/compose.yaml" ] || continue
-    for c in $(docker compose -f "$dir/compose.yaml" ps -a -q 2>/dev/null); do
+  for id in $(hm_stacks); do
+    for c in $(docker ps -a -q --filter "label=com.docker.compose.project=$id" 2>/dev/null); do
       read -r name status <<<"$(docker inspect -f '{{.Name}} {{.State.Status}}' "$c" | sed 's#^/##')"
       case "$name" in minecraft|terraria|rust|valheim|palworld|factorio|paper|bedrock|satisfactory|zomboid|enshrouded|vrising|corekeeper|sevendays|cs2|modpack) ;; *) continue ;; esac
       label=$(docker inspect -f '{{index .Config.Labels "homelab.name"}}' "$c")
@@ -197,7 +196,7 @@ pub async fn alerts_set(enabled: bool, checks: Checks, disk_pct: u8, mem_pct: u8
     if enabled {
         ssh::run_with_input(
             format!("mkdir -p /opt/homelab/bin && cat > {SCRIPT_PATH}.tmp && chmod 755 {SCRIPT_PATH}.tmp && mv -f {SCRIPT_PATH}.tmp {SCRIPT_PATH}"),
-            CHECKER.as_bytes().to_vec(),
+            CHECKER.replace("__HM_SH__", crate::docker::HM_SH).into_bytes(),
         )
         .await?;
     }

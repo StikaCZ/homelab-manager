@@ -139,8 +139,8 @@ export function AddServerDialog({ services, stats, onClose, onAdded }: Props) {
                   <div className="catalog-art custom-art"><FolderInput size={34} /></div>
                   <div className="catalog-body">
                     <strong>Servers you already have</strong>
-                    <span className="subtle small">Started with Docker Compose elsewhere (Dockge, Portainer, a folder in your home)? Move them in, data and all.</span>
-                    <span className="catalog-meta">Find and import</span>
+                    <span className="subtle small">Run with Docker Compose from your own folders (Dockge, Portainer, your home)? Add them by folder; they stay where they are.</span>
+                    <span className="catalog-meta">Add by folder</span>
                   </div>
                 </button>
               )}

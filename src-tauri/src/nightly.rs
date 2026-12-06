@@ -7,6 +7,7 @@
 
 use serde::Serialize;
 
+use crate::docker::HM_SH;
 use crate::maintenance::{BACKUP_SCRIPT, COMMON, KEEP};
 use crate::ssh;
 use crate::ssh::CRON_CHECK;
@@ -42,6 +43,7 @@ pub struct RunResult {
 pub fn backup_function() -> String {
     let body = [COMMON, BACKUP_SCRIPT]
         .concat()
+        .replace("__HM_SH__", crate::docker::HM_SH)
         .replace("ID=__ID__", "ID=\"$1\"")
         .replace("NAMES=\"__NAMES__\"", "NAMES=\"$2\"")
         .replace("__KEEP_PLUS_ONE__", &(KEEP + 1).to_string());
@@ -53,7 +55,7 @@ fn server_script() -> String {
     let backup = backup_function();
     format!(
         r#"#!/usr/bin/env bash
-# Installed by Homelab Manager. Backs up every stack in /opt/homelab.
+# Installed by Homelab Manager. Backs up every server (Docker Compose project), wherever its folder is.
 # Each service is stopped for a moment while its archive is written.
 
 {backup}
@@ -63,10 +65,9 @@ exec 9>/tmp/homelab-backup.lock
 flock -n 9 || {{ echo "=== $(date '+%F %T') skipped: a backup is already running" >> "$LOG"; exit 0; }}
 {{
   echo "=== $(date '+%F %T')"
-  for dir in /opt/homelab/*/; do
-    id=$(basename "$dir")
-    [ -f "$dir/compose.yaml" ] || continue
-    names=$(docker compose -f "$dir/compose.yaml" ps -a --format '{{{{.Name}}}}' 2>/dev/null | tr '\n' ' ')
+  {HM_SH}
+  for id in $(hm_stacks); do
+    names=$(docker ps -a --filter "label=com.docker.compose.project=$id" --format '{{{{.Names}}}}' 2>/dev/null | tr '\n' ' ')
     [ -n "${{names// /}}" ] || continue
     if out=$(backup_one "$id" "$names" 2>&1); then
       echo "OK	$id	$(echo "$out" | tail -1)"
@@ -172,7 +173,8 @@ mod tests {
         assert!(!s.contains("__"), "leftover placeholder");
         assert!(s.contains("ID=\"$1\""));
         assert!(s.contains("NAMES=\"$2\""));
-        assert!(s.contains("{{.Name}}"));
+        assert!(s.contains("{{.Names}}"));
+        assert!(s.contains("hm_stacks"));
         assert!(s.contains("${names// /}"));
     }
 

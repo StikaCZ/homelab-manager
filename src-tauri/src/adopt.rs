@@ -1,18 +1,15 @@
-//! "Servers you already have": find compose stacks that live outside
-//! /opt/homelab (Dockge's /opt/stacks, folders in your home, …) and move them in,
-//! so the app manages them like the rest.
-//!
-//! Moving keeps everything: the folder goes as a whole (so ./data comes along),
-//! full paths like /mnt/media stay where they are, and the compose project name
-//! stays the same (so named Docker volumes keep their data). Folders the app
-//! can't move without sudo get a command for you to run instead.
+//! "Servers you already have". Any Docker Compose server on the machine shows
+//! up in the app by itself, wherever its folder is (Docker remembers the folder).
+//! The ones that don't yet are stacks that have never been started, or were
+//! taken down with `docker compose down`: this finds them, or takes a folder you
+//! type, and creates their containers in place. Nothing is moved or copied.
 
 use serde::{Deserialize, Serialize};
 
-use crate::docker::is_valid_id;
+use crate::docker::{is_valid_id, safe_dir, sh_q};
 use crate::ssh;
 
-/// Prints a JSON list of candidates.
+/// Prints a JSON list of compose folders that have no containers yet.
 const SCAN: &str = r###"
 import glob, json, os, re, subprocess
 def sh(a):
@@ -20,73 +17,63 @@ def sh(a):
         return subprocess.run(a, capture_output=True, text=True, timeout=60).stdout
     except Exception:
         return ""
-ROOT = "/opt/homelab"
 HOME = os.path.expanduser("~")
 NAMES = ("compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml")
-found = {}   # dir -> candidate
-
-fmt = '{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.project.working_dir"}}\t{{.Label "com.docker.compose.project.config_files"}}\t{{.State}}\t{{.Image}}\t{{.Names}}'
+known_dirs, known_names = set(), set()
+fmt = '{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.project.working_dir"}}'
 for line in sh(["docker", "ps", "-a", "--format", fmt]).splitlines():
     f = line.split("\t")
-    if len(f) < 6 or not f[0] or not f[1]:
-        continue
-    c = found.setdefault(f[1], {"project": f[0], "dir": f[1], "files": f[2], "running": 0, "containers": [], "images": []})
-    if f[0] != c["project"]:
-        c["shared"] = True
-    if f[3] == "running":
-        c["running"] += 1
-    c["containers"].append(f[5])
-    c["images"].append(f[4])
-
-# Stacks that are stopped and have no containers: look for compose files.
-for d in sorted(set(glob.glob("/opt/stacks/*/") + glob.glob("/opt/*/") + glob.glob(HOME + "/*/") + glob.glob(HOME + "/docker/*/"))):
+    if len(f) >= 2 and f[0]:
+        known_names.add(f[0]); known_dirs.add(f[1])
+out = []
+pats = ["/opt/homelab/*/", "/opt/stacks/*/", "/opt/*/", "/srv/*/", HOME + "/*/", HOME + "/docker/*/", HOME + "/stacks/*/"]
+for d in sorted(set(p for g in pats for p in glob.glob(g))):
     d = d.rstrip("/")
-    if d in found or d.startswith(ROOT):
+    if d in known_dirs or d in ("/opt/homelab/bin", "/opt/homelab/backups", "/opt/homelab/.trash"):
         continue
     for n in NAMES:
         p = os.path.join(d, n)
-        if os.path.isfile(p):
-            try:
-                m = re.search(r"^name:\s*['\"]?([A-Za-z0-9_-]+)", open(p, errors="replace").read(), re.M)
-            except OSError:
-                m = None
-            proj = m.group(1).lower() if m else re.sub(r"[^a-z0-9_-]", "", os.path.basename(d).lower())
-            found[d] = {"project": proj, "dir": d, "files": p, "running": 0, "containers": [], "images": []}
+        if not os.path.isfile(p):
+            continue
+        try:
+            text = open(p, errors="replace").read()
+        except OSError:
             break
-
-out = []
-for d, c in found.items():
-    if d == ROOT or d.startswith(ROOT + "/") or not os.path.isdir(d):
-        continue
-    if any("homelab-manager" in i for i in c["images"]):
-        continue   # the web version of this app: never move ourselves
-    problems = []
-    files = [x for x in c["files"].split(",") if x]
-    file = os.path.basename(files[0]) if files else ""
-    if len(files) > 1:
-        problems.append("it uses several compose files")
-    elif files and os.path.dirname(files[0]) != d:
-        problems.append("its compose file is in a different folder")
-    elif file not in NAMES:
-        problems.append("its compose file has an unusual name (%s)" % file)
-    if d in ("/", HOME, "/opt", "/opt/stacks", "/root", "/home", "/srv") or d.count("/") < 2:
-        problems.append("its compose file isn't in a folder of its own (%s)" % d)
-    if c.get("shared"):
-        problems.append("it shares its folder with another server")
-    if os.path.exists(os.path.join(ROOT, c["project"])):
-        problems.append("there's already a server called %s" % c["project"])
-    try:
-        if file and re.search(r"(^|[\s'\"=:])\.\./", open(os.path.join(d, file), errors="replace").read()):
-            problems.append("it uses folders outside its own (../), which would break when moved")
-    except OSError:
-        problems.append("its compose file can't be read")
-    parent = os.path.dirname(d)
-    same_disk = os.path.isdir(ROOT) and os.stat(d).st_dev == os.stat(ROOT).st_dev
-    sudo = not (os.access(parent, os.W_OK) and os.access(d, os.W_OK) and os.access(ROOT, os.W_OK) and same_disk)
-    out.append({"project": c["project"], "dir": d, "file": file, "running": c["running"],
-                "containers": c["containers"], "problems": problems, "needsSudo": sudo})
+        if "homelab-manager" in text:
+            break   # the web version of this app itself
+        m = re.search(r"^name:\s*['\"]?([A-Za-z0-9_-]+)", text, re.M)
+        proj = m.group(1).lower() if m else re.sub(r"[^a-z0-9_-]", "", os.path.basename(d).lower())
+        problems = []
+        if proj in known_names:
+            problems.append("there's already a server called %s" % proj)
+        out.append({"project": proj, "dir": d, "file": n, "problems": problems})
+        break
 out.sort(key=lambda c: (bool(c["problems"]), c["project"]))
 print(json.dumps(out))
+"###;
+
+/// Creates the containers of the compose project in folder $D, without starting
+/// them, and prints its project name. Nothing in the folder changes.
+const ADD: &str = r###"
+set -u
+cd "$D" 2>/dev/null || { echo "There's no folder $D." >&2; exit 1; }
+F=
+for n in compose.yaml compose.yml docker-compose.yml docker-compose.yaml; do [ -f "$n" ] && { F=$n; break; }; done
+[ -n "$F" ] || { echo "There's no compose file in $D (looked for compose.yaml, compose.yml, docker-compose.yml)." >&2; exit 1; }
+grep -q 'homelab-manager' "$F" && { echo "That's this app itself." >&2; exit 1; }
+NAME=$(docker compose -f "$F" config 2>/tmp/hm-add.log | sed -n 's/^name: *//p' | head -1)
+[ -n "$NAME" ] || { tail -3 /tmp/hm-add.log >&2; echo "Docker couldn't read that compose file." >&2; exit 1; }
+OTHER=$(docker ps -a --filter "label=com.docker.compose.project=$NAME" --format '{{.Label "com.docker.compose.project.working_dir"}}' | head -1)
+if [ -n "$OTHER" ]; then
+  [ "$OTHER" = "$D" ] && { echo "@@NAME@@$NAME"; echo "@@ALREADY@@"; exit 0; }
+  echo "There's already a server called $NAME (in $OTHER). Give this one another name: add the line  name: something  at the top of its compose file." >&2; exit 1
+fi
+if [ "$START" = 1 ]; then
+  docker compose -f "$F" up -d >/tmp/hm-add.log 2>&1 || { tail -3 /tmp/hm-add.log >&2; echo "It didn't start." >&2; exit 1; }
+else
+  docker compose -f "$F" up --no-start >/tmp/hm-add.log 2>&1 || { tail -3 /tmp/hm-add.log >&2; echo "Docker couldn't set it up." >&2; exit 1; }
+fi
+echo "@@NAME@@$NAME"
 "###;
 
 #[derive(Deserialize, Serialize, Debug, Clone)]
@@ -95,38 +82,19 @@ pub struct Candidate {
     project: String,
     dir: String,
     file: String,
-    running: u32,
-    containers: Vec<String>,
-    /// Why it can't be moved in (empty = it can).
+    /// Why it can't be added (empty = it can).
     problems: Vec<String>,
-    /// The app can't move it itself (folder owned by root, or on another disk).
-    #[serde(default)]
-    needs_sudo: bool,
-    /// When needs_sudo: the command to run yourself.
-    #[serde(default)]
-    sudo_command: Option<String>,
-}
-
-fn q(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "'\\''"))
 }
 
 /// The app's own rules on top of what the server reported.
 fn finish(mut c: Candidate) -> Candidate {
     if !is_valid_id(&c.project) || c.project.len() > 32 {
-        c.problems.push(format!("its name ({}) can't be used as a folder name here", c.project));
+        c.problems.push(format!("its name ({}) has characters the app can't use; add a line like  name: {}  at the top of its compose file", c.project, "myserver"));
     } else if crate::catalog::RESERVED.contains(&c.project.as_str()) {
         c.problems.push(format!("\"{}\" is used by the app itself", c.project));
     }
-    if c.problems.is_empty() && c.needs_sudo {
-        let id = &c.project;
-        let rename = if c.file == "compose.yaml" { String::new() } else { format!(" && sudo mv {} compose.yaml", q(&c.file)) };
-        let start = if c.running > 0 { " && docker compose up -d" } else { "" };
-        c.sudo_command = Some(format!(
-            "cd {dir} && docker compose -p {id} -f {file} down && sudo mv {dir} /opt/homelab/{id} && cd /opt/homelab/{id}{rename}{start}",
-            dir = q(&c.dir),
-            file = q(&c.file),
-        ));
+    if !safe_dir(&c.dir) {
+        c.problems.push("its folder name has unusual characters".into());
     }
     c
 }
@@ -137,86 +105,86 @@ async fn scan() -> Result<Vec<Candidate>, String> {
     Ok(list.into_iter().map(finish).collect())
 }
 
-/// Servers on the server that the app doesn't manage yet.
+/// Clean up a typed folder: trim, drop a trailing slash or a compose file name.
+fn clean_dir(dir: &str) -> String {
+    let mut d = dir.trim().trim_matches(|c| c == '"' || c == '\'').to_string();
+    // Longest names first, so "docker-compose.yml" isn't cut as "compose.yml".
+    for n in ["docker-compose.yaml", "docker-compose.yml", "compose.yaml", "compose.yml"] {
+        if let Some(p) = d.strip_suffix(n) {
+            d = p.to_string();
+            break;
+        }
+    }
+    while d.len() > 1 && d.ends_with('/') {
+        d.pop();
+    }
+    d
+}
+
+async fn add_in_place(dir: &str, start: bool) -> Result<String, String> {
+    let dir = clean_dir(dir);
+    if dir.starts_with('~') {
+        return Err("Type the full path, starting with / (for example /home/you/pihole). Tip: run pwd in that folder.".into());
+    }
+    if !safe_dir(&dir) || dir.matches('/').count() < 2 {
+        return Err("That doesn't look like a folder path. Use the full path of the folder that has the compose file, like /home/you/pihole.".into());
+    }
+    let out = ssh::run_script(format!("D={}
+START={}
+{ADD}", sh_q(&dir), u8::from(start))).await?;
+    let name = out.lines().find_map(|l| l.strip_prefix("@@NAME@@")).map(str::trim).unwrap_or_default().to_string();
+    if !is_valid_id(&name) {
+        return Err(format!("Docker calls it \"{name}\", which the app can't use. Add a line like  name: myserver  at the top of its compose file and try again."));
+    }
+    if out.contains("@@ALREADY@@") {
+        return Ok(format!("{name} is already in the app."));
+    }
+    Ok(format!(
+        "{name} added from {dir}{}. Its files stay where they are, and it gets backups, logs, updates and alerts like the others.",
+        if start { " and started" } else { " (press Start when you want it running)" }
+    ))
+}
+
+/// Compose folders on the server that the app can't see yet.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn adopt_scan() -> Result<Vec<Candidate>, String> {
     scan().await
 }
 
-/// Stop it, move its folder to /opt/homelab/<project>, start it again.
+/// Add one the scan found, in its own folder.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn adopt_run(project: String) -> Result<String, String> {
     // Look it up again on the server: never trust a folder path from the page.
-    let c = scan().await?.into_iter().find(|c| c.project == project).ok_or("That server wasn't found any more. Scan again.")?;
+    let c = scan().await?.into_iter().find(|c| c.project == project).ok_or("That server wasn't found any more. Look again.")?;
     if let Some(p) = c.problems.first() {
-        return Err(format!("{} can't be moved in: {p}.", c.project));
+        return Err(format!("{} can't be added: {p}.", c.project));
     }
-    if c.needs_sudo {
-        return Err("This one needs sudo: run the command shown for it.".into());
-    }
-    let id = &c.project;
-    let script = format!(
-        r##"
-set -u
-SRC={dir}; DST=/opt/homelab/{id}; F={file}
-[ -e "$DST" ] && {{ echo "There's already a server called {id}." >&2; exit 1; }}
-cd "$SRC" || exit 1
-if ! docker compose -p {id} -f "$F" down >/tmp/hm-adopt.log 2>&1; then
-  tail -3 /tmp/hm-adopt.log >&2; echo "Couldn't stop it, so nothing was moved." >&2; exit 1
-fi
-cd /
-if ! mv "$SRC" "$DST" 2>/tmp/hm-adopt.log; then
-  cd "$SRC" && [ {running} -gt 0 ] && docker compose -p {id} -f "$F" up -d >/dev/null 2>&1
-  echo "Couldn't move it ($(tail -1 /tmp/hm-adopt.log)). It's back where it was." >&2; exit 1
-fi
-cd "$DST"
-[ "$F" = compose.yaml ] || mv "$F" compose.yaml
-if [ {running} -gt 0 ]; then
-  docker compose up -d >/tmp/hm-adopt.log 2>&1 || {{ tail -3 /tmp/hm-adopt.log >&2; echo "It's moved to $DST, but didn't start again. Try Start in the app." >&2; exit 1; }}
-fi
-echo OK
-"##,
-        dir = q(&c.dir),
-        file = q(&c.file),
-        running = c.running,
-    );
-    ssh::run_script(script).await?;
-    Ok(format!(
-        "{id} moved to /opt/homelab/{id}{}. It now gets backups, logs, updates and alerts like the others.",
-        if c.running > 0 { " and started again" } else { "" }
-    ))
+    add_in_place(&c.dir, false).await
+}
+
+/// Add the compose server in a folder you type (e.g. /home/you/pihole), where it is.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn adopt_add(dir: String, start: bool) -> Result<String, String> {
+    add_in_place(&dir, start).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn cand(project: &str, file: &str, sudo: bool) -> Candidate {
-        Candidate {
-            project: project.into(),
-            dir: "/opt/stacks/it's".into(),
-            file: file.into(),
-            running: 1,
-            containers: vec![],
-            problems: vec![],
-            needs_sudo: sudo,
-            sudo_command: None,
-        }
-    }
-
     #[test]
-    fn sudo_command_is_quoted() {
-        let c = finish(cand("minecraft", "docker-compose.yml", true));
-        let cmd = c.sudo_command.unwrap();
-        assert!(cmd.contains("'/opt/stacks/it'\\''s'"));
-        assert!(cmd.contains("sudo mv 'docker-compose.yml' compose.yaml"));
-        assert!(cmd.ends_with("docker compose up -d"));
+    fn typed_folders_are_cleaned() {
+        assert_eq!(clean_dir(" /home/you/pihole/ "), "/home/you/pihole");
+        assert_eq!(clean_dir("/home/you/pihole/compose.yaml"), "/home/you/pihole");
+        assert_eq!(clean_dir("'/opt/stacks/n8n/docker-compose.yml'"), "/opt/stacks/n8n");
     }
 
     #[test]
     fn bad_names_are_problems() {
-        assert!(!finish(cand("Bad Name", "compose.yaml", false)).problems.is_empty());
-        assert!(!finish(cand("backups", "compose.yaml", false)).problems.is_empty());
-        assert!(finish(cand("n8n", "compose.yaml", false)).problems.is_empty());
+        let c = |p: &str, d: &str| finish(Candidate { project: p.into(), dir: d.into(), file: "compose.yaml".into(), problems: vec![] });
+        assert!(!c("Bad Name", "/opt/stacks/x").problems.is_empty());
+        assert!(!c("backups", "/opt/stacks/x").problems.is_empty());
+        assert!(!c("n8n", "/opt/$(boom)").problems.is_empty());
+        assert!(c("n8n", "/opt/stacks/n8n").problems.is_empty());
     }
 }

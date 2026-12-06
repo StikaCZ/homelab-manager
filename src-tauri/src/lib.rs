@@ -129,6 +129,7 @@ pub fn run() {
             catalog::catalog_remove,
             adopt::adopt_scan,
             adopt::adopt_run,
+            adopt::adopt_add,
             offsite::offsite_status,
             offsite::offsite_set,
             offsite::offsite_copy,

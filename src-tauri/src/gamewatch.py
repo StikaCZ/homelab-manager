@@ -157,7 +157,7 @@ SKIP = {"terraria", "minecraft"}  # their versions are watched above
 seen = set()
 for line in sh(["docker", "ps", "--format", '{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.project.working_dir"}}\t{{.Image}}\t{{.Label "homelab.name"}}']).splitlines():
     f = line.split("\t")
-    if len(f) < 4 or not f[1].startswith("/opt/homelab/"):
+    if len(f) < 4 or not f[0] or not f[1].startswith("/"):
         continue
     sid, image, label = f[0], f[2], f[3] or f[0]
     if sid in auto or sid in SKIP or (sid, image) in seen or "homelab-manager" in image:

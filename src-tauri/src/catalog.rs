@@ -1832,12 +1832,18 @@ pub async fn catalog_remove(id: String) -> Result<String, String> {
     if !is_valid_id(&id) {
         return Err("Bad server name.".into());
     }
+    let dir = crate::docker::stack_dir(&id).await?;
+    if !dir.starts_with("/opt/homelab/") {
+        // A server living in its own folder: stop and remove its containers, leave its files alone.
+        ssh::run(format!("cd {} && docker compose -p {id} down >/dev/null 2>&1; true", crate::docker::sh_q(&dir))).await?;
+        return Ok(format!("Removed {id} from the app and stopped it. Its folder {dir} is untouched; run docker compose up -d there to bring it back."));
+    }
     ssh::run_script(format!(
         r#"
 set -u
 D=/opt/homelab/{id}
-[ -f "$D/compose.yaml" ] || {{ echo "{id} isn't a server in /opt/homelab." >&2; exit 1; }}
-cd "$D" && docker compose down >/dev/null 2>&1
+[ -d "$D" ] || {{ echo "{id} isn't a server in /opt/homelab." >&2; exit 1; }}
+cd "$D" && docker compose -p {id} down >/dev/null 2>&1
 mkdir -p /opt/homelab/.trash
 T=/opt/homelab/.trash/{id}-$(date +%Y%m%d-%H%M%S)
 cd /opt/homelab && mv "$D" "$T" && echo "$T"

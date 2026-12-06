@@ -505,6 +505,7 @@ async fn dispatch(name: &str, a: Value) -> Result<Value, String> {
         "ui_set" => res(crate::settings::ui_set(arg(&a, "ui")?)),
         "adopt_scan" => res(crate::adopt::adopt_scan().await),
         "adopt_run" => res(crate::adopt::adopt_run(arg(&a, "project")?).await),
+        "adopt_add" => res(crate::adopt::adopt_add(arg(&a, "dir")?, arg(&a, "start")?).await),
         _ => Err(format!("Unknown command: {name}")),
     }
 }

@@ -289,10 +289,14 @@ async fn docker_switch(id: &str, tag: &str) -> Result<(), String> {
         return Err(format!("'{tag}' isn't a version tag."));
     }
     // Rewrite the `image:` line in compose.yaml (python keeps it exact), then pull + recreate.
+    let dir = crate::docker::sh_q(&crate::docker::stack_dir(id).await?);
     ssh::run_script(format!(
         r#"
 set -u
-F=/opt/homelab/{id}/compose.yaml
+D={dir}
+F=
+for n in compose.yaml compose.yml docker-compose.yml docker-compose.yaml; do [ -f "$D/$n" ] && {{ F="$D/$n"; break; }}; done
+[ -n "$F" ] || {{ echo "Couldn't find the compose file in $D." >&2; exit 1; }}
 python3 - "$F" "{tag}" <<'PY' || exit 1
 import re, sys
 path, tag = sys.argv[1], sys.argv[2]
@@ -302,8 +306,8 @@ if n != 1:
     print("Couldn't find the image line in compose.yaml", file=sys.stderr); sys.exit(1)
 open(path, 'w').write(new)
 PY
-docker compose -f "$F" pull -q || {{ echo "Couldn't download that version." >&2; exit 1; }}
-docker compose -f "$F" up -d >/dev/null 2>&1 || {{ echo "That version didn't start." >&2; exit 1; }}
+docker compose -p {id} -f "$F" pull -q || {{ echo "Couldn't download that version." >&2; exit 1; }}
+docker compose -p {id} -f "$F" up -d >/dev/null 2>&1 || {{ echo "That version didn't start." >&2; exit 1; }}
 "#
     ))
     .await

@@ -143,7 +143,7 @@ The app never asks for your server password. Anything that needs `sudo` is shown
 | **Alerts** | To your phone or Discord, plus a weekly summary. |
 | **Make it yours** | Your name, icon and colour, 18 designs, fonts, your own wallpaper (pictures or videos) and live backgrounds. |
 
-Already have servers made with Docker Compose (Dockge, Portainer…)? **Add server → Servers you already have** moves them in, data and all.
+Already have servers made with Docker Compose (Dockge, Portainer, folders in your home…)? They show up in the app by themselves and stay in their own folders. One that isn't running yet: **Add server → Servers you already have**, type its folder (the one with the compose file, e.g. `/home/you/pihole`), done.
 
 ---
 
