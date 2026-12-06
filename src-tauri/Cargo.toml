@@ -1,6 +1,6 @@
 [package]
 name = "homelab-manager"
-version = "0.5.0"
+version = "0.6.0"
 description = "Easy homelab manager"
 edition = "2021"
 

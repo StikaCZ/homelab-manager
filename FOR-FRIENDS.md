@@ -30,6 +30,13 @@ sudo apt install ./Homelab*.deb
 
 Then open it from your app menu.
 
+**Or in a browser (Docker):** works from any computer or phone, Windows and Mac too.
+On your server, save
+[this compose file](https://raw.githubusercontent.com/StikaCZ/homelab-manager/main/docker/compose.yaml)
+as `compose.yaml`, run `docker compose up -d` and open `http://your-server:8080`.
+Choose a password, then follow the same steps below (enter the server as
+`yourname@its-address`, and run the key command it shows on the server).
+
 ## First start
 
 1. **Welcome:** name your homelab, pick an icon, colour and design.
