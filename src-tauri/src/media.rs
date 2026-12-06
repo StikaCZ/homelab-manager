@@ -179,6 +179,7 @@ pub fn media_guess(paths: Vec<String>) -> Vec<MediaItem> {
 
 /// Web version: videos picked in a browser, as (id, name with any folders, size).
 /// The id stays as the item's `path`; the name is used for guessing.
+#[cfg(feature = "web")]
 pub fn guess_named(files: Vec<(String, String, u64)>) -> Vec<MediaItem> {
     files
         .into_iter()
