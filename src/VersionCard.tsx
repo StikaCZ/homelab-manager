@@ -95,12 +95,14 @@ export function VersionCard({ service, busy, onSwitch }: Props) {
         </button>
       )}
 
+      {info.upgrade && <McUpgrade info={info} working={working} confirm={confirm} ask={ask} switching={switching} />}
+
       {info.available.length > 0 && (
         <div className="version-pick">
           <select className="select" value={pick} onChange={(e) => setPick(e.target.value)} disabled={working}>
             {info.available.map((v) => (
               <option key={v} value={v}>
-                {v}
+                {info.labels?.[v] ?? v}
                 {v === info.latest ? " (newest)" : ""}
                 {cur === v || cur.startsWith(`${v} `) ? " (current)" : ""}
               </option>
@@ -116,6 +118,26 @@ export function VersionCard({ service, busy, onSwitch }: Props) {
         A backup is made first. Going back to an older version can occasionally break saved data; if it does, restore that backup below.
         {info.note ? ` ${info.note}` : ""}
       </p>
+    </div>
+  );
+}
+
+/** "Minecraft 26.3 is out": a bigger step than a NeoForge update, so it says what happens. */
+function McUpgrade({ info, working, confirm, ask, switching }: { info: VersionInfo; working: boolean; confirm: string | null; ask: (v: string) => void; switching: boolean }) {
+  const v = info.upgrade!;
+  const mc = (info.labels?.[v] ?? "").split("Minecraft ")[1] ?? "";
+  return (
+    <div className="mc-upgrade">
+      <strong>Minecraft {mc} is out</strong>
+      <ul className="small">
+        <li>A backup is made first. To go back, you restore it.</li>
+        <li>Your world is converted the first time it starts.</li>
+        <li>Your mods are put aside; the Mods tab gets their {mc} versions in one click (a few may not be ready yet).</li>
+        <li>Everyone who joins needs Minecraft {mc} with NeoForge {v}.</li>
+      </ul>
+      <button className={`btn ${confirm === v ? "danger" : "play"}`} disabled={working} onClick={() => ask(v)}>
+        {switching && confirm === null ? <><span className="spinner" /> Upgrading…</> : confirm === v ? `Yes, upgrade to Minecraft ${mc}` : `Upgrade to Minecraft ${mc}`}
+      </button>
     </div>
   );
 }

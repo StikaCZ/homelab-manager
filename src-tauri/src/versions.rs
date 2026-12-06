@@ -3,16 +3,21 @@
 //! - Terraria:  tModLoader stable releases from GitHub. The server program in
 //!              ~/tModLoaderServer/server is swapped (the previous one is kept
 //!              as server.prev); world, mods and settings aren't touched.
-//! - Minecraft: NeoForge 21.1.x (all for Minecraft 1.21.1, so mods and world
-//!              stay compatible), installed with the official installer.
+//! - Minecraft: NeoForge builds for the same Minecraft version (mods and world
+//!              stay compatible), plus the newest build of each newer Minecraft
+//!              (an upgrade: mods are put aside, the world is converted once).
+//!              Installed with the official installer.
 //! - Rust:      Steam only offers the newest build; "update" = restart.
 //! - Others:    the Docker image tag (e.g. Jellyfin, n8n), from Docker Hub.
 //!
 //! Every switch makes a backup first (same as "Backup now").
 
+use std::collections::BTreeMap;
+
 use serde::Serialize;
 
 use crate::docker::{service_action, stack_containers};
+use crate::mods::neo_to_mc;
 use crate::maintenance::backup_service;
 use crate::ssh;
 
@@ -28,6 +33,10 @@ pub struct VersionInfo {
     /// Newest first. Empty when only "update to newest" is possible.
     available: Vec<String>,
     note: Option<String>,
+    /// Neoforge: a newer Minecraft is out (the NeoForge version that runs it).
+    upgrade: Option<String>,
+    /// How to show each version in the list, when it needs more than the number.
+    labels: BTreeMap<String, String>,
 }
 
 /// Fetch a URL on the server (curl or wget), stdout = body.
@@ -67,12 +76,13 @@ pub async fn versions_switch(id: String, version: String) -> Result<String, Stri
         return Ok(format!("Already on {} {version}.", info.product));
     }
     let backup = backup_service(id.clone()).await.map_err(|e| format!("The backup before switching failed, so nothing was changed: {e}"))?;
+    let mut extra = String::new();
     match info.kind {
         "tmodloader" => tml_switch(&version).await?,
-        "neoforge" => neo_switch(info.current.as_deref().unwrap_or(""), &version).await?,
+        "neoforge" => extra = neo_switch(info.current.as_deref().unwrap_or(""), &version).await?,
         _ => docker_switch(&id, &version).await?,
     }
-    Ok(format!("Switched to {} {version}. Backup made first: {backup}", info.product))
+    Ok(format!("Switched to {} {version}. Backup made first: {backup}{extra}", info.product))
 }
 
 fn semver_key(v: &str) -> Vec<u64> {
@@ -113,6 +123,7 @@ async fn tml_info() -> Result<VersionInfo, String> {
         latest: available.first().cloned(),
         available,
         note: Some("Players' tModLoader must match the server. Steam updates the game for them, so after a Steam update, update the server too. After switching, use \"Update all mods\" in the Mods tab.".into()),
+        ..Default::default()
     };
     if info.available.is_empty() {
         info.note = Some("Couldn't get the list of tModLoader releases from GitHub.".into());
@@ -164,58 +175,109 @@ async fn neo_info() -> Result<VersionInfo, String> {
     .await?;
     let cur = out.split("@@META@@").next().unwrap_or("").replace("@@CUR@@", "").trim().to_string();
     let meta = out.split("@@META@@").nth(1).unwrap_or("");
-    // Same Minecraft version only: 21.1.x for 1.21.1
-    let prefix = cur.rsplitn(2, '.').nth(1).map(|p| format!("{p}.")).unwrap_or_else(|| "21.1.".into());
-    let mut available: Vec<String> = meta
-        .split("<version>")
-        .skip(1)
-        .filter_map(|s| s.split("</version>").next())
-        .filter(|v| v.starts_with(&prefix) && is_neo_version(v))
-        .map(String::from)
-        .collect();
-    sort_newest_first(&mut available);
-    available.truncate(40);
-    Ok(VersionInfo {
+    let all: Vec<String> = meta.split("<version>").skip(1).filter_map(|s| s.split("</version>").next()).map(String::from).collect();
+    Ok(neo_choices(&cur, &all))
+}
+
+/// Same-Minecraft builds (safe updates), plus the newest build of each newer Minecraft.
+fn neo_choices(cur: &str, all: &[String]) -> VersionInfo {
+    let cur_mc = neo_to_mc(cur).unwrap_or_else(|| "1.21.1".into());
+    let cur_key = semver_key(&cur_mc);
+    let mut same: Vec<String> = all.iter().filter(|v| is_neo_version(v) && neo_to_mc(v).as_deref() == Some(cur_mc.as_str())).cloned().collect();
+    sort_newest_first(&mut same);
+    same.truncate(25);
+    // Newest build per newer Minecraft version.
+    let mut newer: BTreeMap<Vec<u64>, String> = BTreeMap::new();
+    for v in all.iter().filter(|v| is_neo_version(v)) {
+        let Some(mc) = neo_to_mc(v) else { continue };
+        let k = semver_key(&mc);
+        if k > cur_key && newer.get(&k).is_none_or(|old| semver_key(v) > semver_key(old)) {
+            newer.insert(k, v.clone());
+        }
+    }
+    let upgrades: Vec<String> = newer.into_values().rev().collect();
+    let mut labels = BTreeMap::new();
+    for v in upgrades.iter().chain(same.iter()) {
+        if let Some(mc) = neo_to_mc(v) {
+            labels.insert(v.clone(), format!("{v} · Minecraft {mc}"));
+        }
+    }
+    let mut available = upgrades.clone();
+    available.extend(same.iter().cloned());
+    VersionInfo {
         kind: "neoforge",
         product: "NeoForge".into(),
-        current: (!cur.is_empty()).then_some(cur),
-        latest: available.first().cloned(),
-        note: Some(format!(
-            "Only NeoForge {prefix}x is listed: all for the same Minecraft version, so your mods and world keep working. Players need a matching NeoForge."
-        )),
+        current: (!cur.is_empty()).then(|| cur.to_string()),
+        latest: same.first().cloned(),
+        upgrade: upgrades.first().cloned(),
+        note: Some(format!("Your server runs Minecraft {cur_mc}. Builds for {cur_mc} keep your mods and world as they are. Players need the matching NeoForge.")),
+        labels,
         available,
-    })
+    }
 }
 
 fn is_neo_version(v: &str) -> bool {
-    v.len() <= 16 && v.split('.').count() == 3 && v.chars().all(|c| c.is_ascii_digit() || c == '.')
+    neo_to_mc(v).is_some()
 }
 
-async fn neo_switch(old: &str, new: &str) -> Result<(), String> {
-    if !is_neo_version(new) || !is_neo_version(old) {
+/// Install NeoForge `new` in place of `old`. When that's a newer Minecraft, the
+/// old mods are put aside in data/mods-for-<old Minecraft> (they wouldn't load)
+/// and Java is moved up if the new Minecraft needs it. Returns extra text for the user.
+async fn neo_switch(old: &str, new: &str) -> Result<String, String> {
+    let (Some(old_mc), Some(new_mc)) = (neo_to_mc(old), neo_to_mc(new)) else {
         return Err("Unexpected NeoForge version.".into());
+    };
+    let upgrade = old_mc != new_mc;
+    if semver_key(&new_mc) < semver_key(&old_mc) {
+        return Err(format!(
+            "Going back from Minecraft {old_mc} to {new_mc} would break the world. Restore the backup from before the upgrade instead (Backups below)."
+        ));
     }
-    ssh::run_script(format!(
+    // Minecraft 26.1 and newer need Java 25.
+    let java = if new.split('.').next().and_then(|m| m.parse::<u32>().ok()).unwrap_or(0) >= 26 { 25 } else { 21 };
+    let upgrade_steps = if upgrade {
+        format!(
+            r#"
+mkdir -p 'data/mods-for-{old_mc}'
+find data/mods -maxdepth 1 -name '*.jar' -exec mv -f -t 'data/mods-for-{old_mc}' {{}} + 2>/dev/null
+sed -i -E 's#(eclipse-temurin:)[0-9]+#\1{java}#' compose.yaml
+grep -q 'temurin:{java}' compose.yaml || echo @@JAVA@@
+"#
+        )
+    } else {
+        String::new()
+    };
+    let out = ssh::run_script(format!(
         r#"
 set -u
 cd {MC_DIR} || exit 1
 J=/tmp/hm-neoforge-{new}-installer.jar
 URL=https://maven.neoforged.net/releases/net/neoforged/neoforge/{new}/neoforge-{new}-installer.jar
 if command -v curl >/dev/null; then curl -fsSL --max-time 300 -o "$J" "$URL"; else wget -q -T 300 -O "$J" "$URL"; fi || {{ echo "Download of the NeoForge {new} installer failed." >&2; exit 1; }}
-docker compose stop >/dev/null 2>&1
-docker run --rm -u 1000:1000 -e HOME=/tmp -v {MC_DIR}/data:/data -v "$J":/installer.jar:ro -w /data eclipse-temurin:21-jre \
+docker compose -p minecraft stop >/dev/null 2>&1
+docker run --rm -u 1000:1000 -e HOME=/tmp -v {MC_DIR}/data:/data -v "$J":/installer.jar:ro -w /data eclipse-temurin:{java}-jre \
   java -jar /installer.jar --installServer /data > /tmp/hm-neoforge.log 2>&1
 if [ ! -f data/libraries/net/neoforged/neoforge/{new}/unix_args.txt ]; then
-  tail -3 /tmp/hm-neoforge.log >&2; docker compose start >/dev/null 2>&1
+  tail -3 /tmp/hm-neoforge.log >&2; docker compose -p minecraft start >/dev/null 2>&1
   echo "The NeoForge {new} installer didn't finish, so the server was started again on {old}." >&2; exit 1
 fi
+{upgrade_steps}
 sed -i 's#neoforge/{old}/unix_args.txt#neoforge/{new}/unix_args.txt#' compose.yaml
-docker compose up -d >/dev/null 2>&1 || {{ echo "NeoForge {new} is installed but the server didn't start." >&2; exit 1; }}
+docker compose -p minecraft up -d >/dev/null 2>&1 || {{ echo "NeoForge {new} is installed but the server didn't start." >&2; exit 1; }}
 rm -f "$J"
 "#
     ))
-    .await
-    .map(|_| ())
+    .await?;
+    if !upgrade {
+        return Ok(String::new());
+    }
+    let mut extra = format!(
+        " Minecraft is now {new_mc}: the world is converted the first time it starts (that start takes longer). Your mods were for {old_mc}, so they were put aside; get their {new_mc} versions in the Mods tab. Players need Minecraft {new_mc} with NeoForge {new}."
+    );
+    if out.contains("@@JAVA@@") {
+        extra.push_str(&format!(" Note: Minecraft {new_mc} needs Java {java}, and the app couldn't change that in compose.yaml by itself; if it doesn't start, set its image to eclipse-temurin:{java}-jre."));
+    }
+    Ok(extra)
 }
 
 // ---------------------------------------------------------------- Docker image services
@@ -258,6 +320,7 @@ async fn docker_info(id: &str) -> Result<VersionInfo, String> {
         latest: latest.or(Some("latest".into())),
         available,
         note: Some(format!("Versions are tags of the {repo} Docker image. \"latest\" always follows new releases when you update.")),
+        ..Default::default()
     })
 }
 
@@ -340,5 +403,19 @@ mod tests {
         let mut v = vec!["v2026.9.3.1".to_string(), "v2026.10.3.1".into(), "v2025.12.1.0".into()];
         sort_newest_first(&mut v);
         assert_eq!(v[0], "v2026.10.3.1");
+    }
+
+    #[test]
+    fn neoforge_choices() {
+        let all: Vec<String> = ["21.1.200", "21.1.268", "21.4.150", "21.4.155", "26.1.2.130", "26.3.0.118", "26.3.0.119", "26.3.0.120-beta", "20.4.9"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let i = neo_choices("21.1.200", &all);
+        assert_eq!(i.latest.as_deref(), Some("21.1.268"), "safe update stays on the same Minecraft");
+        assert_eq!(i.upgrade.as_deref(), Some("26.3.0.119"));
+        assert_eq!(i.available, vec!["26.3.0.119", "26.1.2.130", "21.4.155", "21.1.268", "21.1.200"]);
+        assert_eq!(i.labels["26.3.0.119"], "26.3.0.119 · Minecraft 26.3");
+        assert!(!i.available.iter().any(|v| v.starts_with("20.")), "never offers an older Minecraft");
     }
 }

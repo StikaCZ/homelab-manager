@@ -1,5 +1,5 @@
 import type { UiPrefs } from "./ui";
-import type { Action, AlertChecks, AlertsStatus, AppKey, BlockedIp, StatusConfig, StatusInfo, AppSettings, SetupCheck, JellyfinStatus, PlayerHistory, Backup, CatalogTemplate, DiskReport, Schedule, ServerProbe, LastCopy, OffsiteStatus, GameSettings, NewWorld, ConnectionInfo, McInfo, McMod, NightlyStatus, PlayersSnapshot, RustPlugin, Service, Stats, TmodMod, VersionInfo, WorkshopItem, AppUpdateInfo, HealthIssue, PublicStatus, MediaItem, MediaProgress, JfDashboard, JoinNotify, JoinNotifyStatus, SummaryConfig, SummaryStatus, AutoUpdateConfig, AutoUpdateStatus, SecurityReport, AdoptCandidate, WebUpdateInfo, RouterStatus, GameMap, GameWatch, GameWatchStatus } from "./types";
+import type { OldMods, Action, AlertChecks, AlertsStatus, AppKey, BlockedIp, StatusConfig, StatusInfo, AppSettings, SetupCheck, JellyfinStatus, PlayerHistory, Backup, CatalogTemplate, DiskReport, Schedule, ServerProbe, LastCopy, OffsiteStatus, GameSettings, NewWorld, ConnectionInfo, McInfo, McMod, NightlyStatus, PlayersSnapshot, RustPlugin, Service, Stats, TmodMod, VersionInfo, WorkshopItem, AppUpdateInfo, HealthIssue, PublicStatus, MediaItem, MediaProgress, JfDashboard, JoinNotify, JoinNotifyStatus, SummaryConfig, SummaryStatus, AutoUpdateConfig, AutoUpdateStatus, SecurityReport, AdoptCandidate, WebUpdateInfo, RouterStatus, GameMap, GameWatch, GameWatchStatus } from "./types";
 
 /** True inside the Tauri window; false in a plain browser (design preview). */
 export const inTauri = "__TAURI_INTERNALS__" in window;
@@ -84,6 +84,8 @@ export interface Api {
   listBackups(id: string): Promise<Backup[]>;
   restoreBackup(id: string, file: string): Promise<void>;
   mcInfo(): Promise<McInfo>;
+  mcOldMods(): Promise<OldMods[]>;
+  mcOldModsRemove(gameVersion: string): Promise<void>;
   mcListMods(): Promise<McMod[]>;
   mcSetEnabled(file: string, enabled: boolean): Promise<void>;
   mcRemoveMod(file: string): Promise<void>;
@@ -223,6 +225,8 @@ const real: Api = {
   listBackups: (id) => invoke("list_backups", { id }),
   restoreBackup: (id, file) => invoke("restore_backup", { id, file }),
   mcInfo: () => invoke("mc_info"),
+  mcOldMods: () => invoke("mc_old_mods"),
+  mcOldModsRemove: (gameVersion) => invoke("mc_old_mods_remove", { gameVersion }),
   mcListMods: () => invoke("mc_list_mods"),
   mcSetEnabled: (file, enabled) => invoke("mc_set_enabled", { file, enabled }),
   mcRemoveMod: (file) => invoke("mc_remove_mod", { file }),
@@ -950,7 +954,10 @@ const mock: Api = {
     await sleep(500);
     if (id === "rust") return { kind: "rust", product: "Rust", current: null, latest: null, available: [], note: "Rust installs the newest version from Steam every time it starts, so Update = Restart. Steam doesn't offer older Rust versions." };
     if (id === "terraria") return { kind: "tmodloader", product: "tModLoader", current: mockVer.terraria ?? "v2026.9.3.1", latest: "v2026.10.3.1", available: ["v2026.10.3.1", "v2026.9.3.1", "v2026.8.3.0", "v2026.7.3.2"], note: "Players' tModLoader must match the server. After switching, use \"Update all mods\" in the Mods tab." };
-    if (id === "minecraft") return { kind: "neoforge", product: "NeoForge", current: mockVer.minecraft ?? "21.1.247", latest: "21.1.251", available: ["21.1.251", "21.1.250", "21.1.249", "21.1.247", "21.1.240"], note: "Only NeoForge 21.1.x is listed: all for the same Minecraft version, so your mods and world keep working." };
+    if (id === "minecraft") {
+      const labels: Record<string, string> = { "26.3.0.119": "26.3.0.119 · Minecraft 26.3", "26.1.2.130": "26.1.2.130 · Minecraft 26.1.2", "21.1.268": "21.1.268 · Minecraft 1.21.1", "21.1.250": "21.1.250 · Minecraft 1.21.1", "21.1.247": "21.1.247 · Minecraft 1.21.1" };
+      return { kind: "neoforge", product: "NeoForge", current: mockVer.minecraft ?? "21.1.247", latest: "21.1.268", upgrade: "26.3.0.119", labels, available: Object.keys(labels), note: "Your server runs Minecraft 1.21.1. Builds for 1.21.1 keep your mods and world as they are. Players need the matching NeoForge." };
+    }
     return { kind: "docker", product: id, current: mockVer[id] ?? "latest (10.11.3)", latest: "10.11.4", available: ["latest", "10.11.4", "10.11.3", "10.10.7"], note: `Versions are tags of the ${id} Docker image.` };
   },
   async versionsSwitch(id, version) {
@@ -1135,6 +1142,10 @@ const mock: Api = {
   async mcInfo() {
     return { loader: "neoforge", gameVersion: "1.21.1" };
   },
+  async mcOldMods() {
+    return [];
+  },
+  async mcOldModsRemove() {},
   async mcListMods() {
     await sleep(400);
     return mockMods.map((m) => ({ ...m })).sort((a, b) => a.file.toLowerCase().localeCompare(b.file.toLowerCase()));

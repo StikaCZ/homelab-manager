@@ -3,7 +3,7 @@ import { Puzzle } from "lucide-react";
 import { api, errorText } from "./api";
 import { bytes } from "./format";
 import * as modrinth from "./modrinth";
-import type { McInfo, McMod, Service } from "./types";
+import type { McInfo, McMod, OldMods, Service } from "./types";
 
 interface Props {
   service: Service;
@@ -29,6 +29,11 @@ export function ModsView({ service, onRestart, restarting }: Props) {
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<modrinth.Hit[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [category, setCategory] = useState("");
+  const [sort, setSort] = useState<modrinth.Sort | "">("");
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [oldMods, setOldMods] = useState<OldMods[]>([]);
   const [searchError, setSearchError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const wasRestarting = useRef(restarting);
@@ -39,6 +44,7 @@ export function ModsView({ service, onRestart, restarting }: Props) {
       setMods(list);
       setError(null);
       identify(list);
+      api.mcOldMods().then(setOldMods).catch(() => setOldMods([]));
     } catch (e) {
       setError(errorText(e));
     }
@@ -79,15 +85,31 @@ export function ModsView({ service, onRestart, restarting }: Props) {
     if (!info) return;
     const t = setTimeout(async () => {
       try {
-        const r = await modrinth.search(query.trim(), info.loader, info.gameVersion);
+        const r = await modrinth.search(query.trim(), info.loader, info.gameVersion, { category, sort: sort || undefined });
         setHits(r.hits);
+        setTotal(r.total_hits);
         setSearchError(null);
       } catch (e) {
         setSearchError(`Couldn't reach Modrinth: ${errorText(e)}`);
       }
     }, query ? 400 : 0);
     return () => clearTimeout(t);
-  }, [query, info]);
+  }, [query, info, category, sort]);
+
+  async function loadMore() {
+    if (!info || !hits) return;
+    setLoadingMore(true);
+    try {
+      const r = await modrinth.search(query.trim(), info.loader, info.gameVersion, { category, sort: sort || undefined, offset: hits.length });
+      const have = new Set(hits.map((h) => h.project_id));
+      setHits([...hits, ...r.hits.filter((h) => !have.has(h.project_id))]);
+      setTotal(r.total_hits);
+    } catch (e) {
+      setSearchError(`Couldn't reach Modrinth: ${errorText(e)}`);
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   useEffect(() => {
     if (!confirmRemove) return;
@@ -160,6 +182,42 @@ export function ModsView({ service, onRestart, restarting }: Props) {
         : `Installed ${done.join(", ")}.`;
     });
 
+  /** After a Minecraft upgrade: install the new versions of the mods that were put aside. */
+  const reinstallOld = (group: OldMods) =>
+    job(`old:${group.gameVersion}`, "Getting new versions…", async () => {
+      if (!info) return;
+      const found = await modrinth.identify(group.mods.map((m) => m.sha1));
+      const ids = [...new Set(Object.values(found).map((v) => v.project_id))];
+      const projs = await modrinth.projects(ids);
+      const ok: string[] = [];
+      const missing: string[] = [];
+      for (const p of projs) {
+        if (installedByProject[p.id]) {
+          ok.push(p.title);
+          continue;
+        }
+        const v = await modrinth.latestVersion(p.id, info.loader, info.gameVersion);
+        const f = v ? modrinth.primaryFile(v) : undefined;
+        if (!v || !f) {
+          missing.push(p.title);
+          continue;
+        }
+        await api.mcInstallUrl(f.url, f.filename, f.hashes.sha512);
+        ok.push(p.title);
+        for (const d of v.dependencies) {
+          if (d.dependency_type !== "required" || !d.project_id || installedByProject[d.project_id] || ids.includes(d.project_id)) continue;
+          const dv = await modrinth.latestVersion(d.project_id, info.loader, info.gameVersion);
+          const df = dv ? modrinth.primaryFile(dv) : undefined;
+          if (df) await api.mcInstallUrl(df.url, df.filename, df.hashes.sha512);
+        }
+      }
+      const unknown = group.mods.length - Object.keys(found).length;
+      let msg = `Installed ${ok.length} mod${ok.length === 1 ? "" : "s"} for Minecraft ${info.gameVersion}.`;
+      if (missing.length) msg += ` Not ready for ${info.gameVersion} yet: ${missing.join(", ")}.`;
+      if (unknown) msg += ` ${unknown} file${unknown === 1 ? "" : "s"} Modrinth doesn't know (upload their new version yourself).`;
+      return msg;
+    });
+
   const upload = (file: File) =>
     job("upload", "Uploading…", async () => {
       await api.mcUploadMod(file);
@@ -187,6 +245,28 @@ export function ModsView({ service, onRestart, restarting }: Props) {
       {notice && !error && (
         <div className="notice" onClick={() => setNotice(null)}>✓ {notice}</div>
       )}
+
+      {oldMods.map((g) => (
+        <div key={g.gameVersion} className="mc-upgrade">
+          <strong>{g.mods.length} mod{g.mods.length === 1 ? "" : "s"} from Minecraft {g.gameVersion} were put aside</strong>
+          <span className="small subtle">They don't work on Minecraft {info?.gameVersion}. Get their new versions from Modrinth in one go; the old files stay until you delete them.</span>
+          <div className="row-gap">
+            <button className="btn play small" disabled={!!working[`old:${g.gameVersion}`] || !info} onClick={() => reinstallOld(g)}>
+              {working[`old:${g.gameVersion}`] ? <><span className="spinner" /> Getting new versions…</> : `Get ${info?.gameVersion ?? "new"} versions`}
+            </button>
+            <button
+              className={`btn small ${confirmRemove === `old:${g.gameVersion}` ? "danger" : "ghost"}`}
+              onClick={() =>
+                confirmRemove === `old:${g.gameVersion}`
+                  ? (setConfirmRemove(null), job(`old:${g.gameVersion}`, "Deleting…", () => api.mcOldModsRemove(g.gameVersion)))
+                  : setConfirmRemove(`old:${g.gameVersion}`)
+              }
+            >
+              {confirmRemove === `old:${g.gameVersion}` ? "Really delete the old files?" : "Delete old files"}
+            </button>
+          </div>
+        </div>
+      ))}
 
       <h3 className="maint-heading">
         Installed {mods && <span className="subtle">({enabledCount} on, {mods.length - enabledCount} off)</span>}
@@ -253,8 +333,24 @@ export function ModsView({ service, onRestart, restarting }: Props) {
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
+      <div className="mod-filters">
+        <button className={`chip-btn ${category === "" ? "on" : ""}`} onClick={() => setCategory("")}>All</button>
+        {modrinth.CATEGORIES.map(([id, label]) => (
+          <button key={id} className={`chip-btn ${category === id ? "on" : ""}`} onClick={() => setCategory(category === id ? "" : id)}>
+            {label}
+          </button>
+        ))}
+        <select className="select small" value={sort} onChange={(e) => setSort(e.target.value as modrinth.Sort | "")} title="Sort">
+          <option value="">{query ? "Best match" : "Most downloaded"}</option>
+          <option value="downloads">Most downloaded</option>
+          <option value="follows">Most followed</option>
+          <option value="updated">Recently updated</option>
+          <option value="newest">Newest</option>
+        </select>
+      </div>
+      {hits && total > 0 && <p className="small subtle">{total.toLocaleString()} mods work on your server{category ? " in this category" : ""}.</p>}
       {searchError && <p className="subtle">{searchError}</p>}
-      {hits && hits.length === 0 && <p className="subtle">No compatible mods found for "{query}".</p>}
+      {hits && hits.length === 0 && <p className="subtle">No compatible mods found{query ? ` for "${query}"` : ""}.</p>}
       {hits && hits.length > 0 && (
         <div className="hits">
           {hits.map((h) => {
@@ -282,6 +378,11 @@ export function ModsView({ service, onRestart, restarting }: Props) {
             );
           })}
         </div>
+      )}
+      {hits && hits.length < total && (
+        <button className="btn ghost load-more" onClick={loadMore} disabled={loadingMore}>
+          {loadingMore ? <><span className="spinner" /> Loading…</> : `Show more (${hits.length} of ${total.toLocaleString()})`}
+        </button>
       )}
     </div>
   );

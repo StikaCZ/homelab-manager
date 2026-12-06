@@ -82,12 +82,27 @@ if m:
         prefix = cur.rsplit(".", 1)[0] + "."
         with http("https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml") as r:
             meta = r.read().decode()
-        vers = [v for v in re.findall(r"<version>([0-9.]+)</version>", meta) if v.startswith(prefix) and v.count(".") == 2]
+        allv = re.findall(r"<version>([0-9.]+)</version>", meta)
+        vers = [v for v in allv if v.startswith(prefix) and v.count(".") == cur.count(".")]
         latest = max(vers, key=ver_key) if vers else ""
         if latest and ver_key(latest) > ver_key(cur):
             tell("neoforge", latest, "Minecraft: NeoForge %s is out" % latest,
                  "You have %s (same Minecraft version, so mods keep working). Update it in Minecraft → "
                  "Backups & updates; players need the matching NeoForge." % cur)
+        # A newer Minecraft that NeoForge supports (26.x builds have 4 parts: 26.3.0.119).
+        def mc_of(v):
+            p = v.split(".")
+            if len(p) == 3 and int(p[0]) < 26:
+                return "1.%s" % p[0] if p[1] == "0" else "1.%s.%s" % (p[0], p[1])
+            if len(p) == 4 and int(p[0]) >= 26:
+                return "%s.%s" % (p[0], p[1]) if p[2] == "0" else "%s.%s.%s" % (p[0], p[1], p[2])
+            return None
+        cur_mc = mc_of(cur)
+        newest_mc = max((m for m in map(mc_of, allv) if m), key=ver_key, default=None)
+        if cur_mc and newest_mc and ver_key(newest_mc) > ver_key(cur_mc):
+            tell("minecraft-upgrade", newest_mc, "Minecraft %s can run on your server" % newest_mc,
+                 "You're on Minecraft %s. Upgrade in Minecraft → Backups & updates → Version (a backup is made first; "
+                 "mods need their %s versions)." % (cur_mc, newest_mc))
     except Exception as e:
         print("NeoForge check failed:", e, file=sys.stderr)
 

@@ -41,15 +41,45 @@ async function get<T>(path: string): Promise<T> {
   return r.json();
 }
 
+/** Modrinth's mod categories, with friendlier names. */
+export const CATEGORIES: [string, string][] = [
+  ["technology", "Tech"],
+  ["magic", "Magic"],
+  ["adventure", "Adventure"],
+  ["worldgen", "World gen"],
+  ["mobs", "Mobs"],
+  ["equipment", "Gear"],
+  ["food", "Food"],
+  ["decoration", "Building"],
+  ["storage", "Storage"],
+  ["transportation", "Transport"],
+  ["optimization", "Performance"],
+  ["utility", "Utility"],
+  ["game-mechanics", "Gameplay"],
+  ["economy", "Economy"],
+  ["management", "Server admin"],
+  ["library", "Libraries"],
+];
+
+export type Sort = "relevance" | "downloads" | "follows" | "newest" | "updated";
+export const PAGE = 50;
+
 /** Server-compatible mods for this loader + Minecraft version. */
-export function search(query: string, loader: string, gameVersion: string): Promise<{ hits: Hit[] }> {
-  const facets = JSON.stringify([
+export function search(
+  query: string,
+  loader: string,
+  gameVersion: string,
+  opts: { category?: string; sort?: Sort; offset?: number } = {},
+): Promise<{ hits: Hit[]; total_hits: number }> {
+  const facets: string[][] = [
     [`categories:${loader}`],
     [`versions:${gameVersion}`],
     ["project_type:mod"],
     ["server_side:required", "server_side:optional"], // skip client-only mods
-  ]);
-  const q = new URLSearchParams({ query, limit: "20", index: query ? "relevance" : "downloads", facets });
+  ];
+  if (opts.category) facets.push([`categories:${opts.category}`]);
+  const index = opts.sort ?? (query ? "relevance" : "downloads");
+  const q = new URLSearchParams({ query, limit: String(PAGE), offset: String(opts.offset ?? 0), index, facets: JSON.stringify(facets) });
   return get(`/search?${q}`);
 }
 

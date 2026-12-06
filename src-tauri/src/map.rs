@@ -63,7 +63,7 @@ fn chunkbase_platform(version: &str) -> String {
 async fn minecraft(id: &str) -> Result<GameMap, String> {
     let dir = crate::docker::stack_dir(id).await.unwrap_or_else(|_| format!("/opt/homelab/{id}"));
     let props = crate::docker::sh_q(&format!("{dir}/data/server.properties"));
-    let version = if id == "minecraft" { Some(crate::mods::MC_VERSION.to_string()) } else { None };
+    let version = if id == "minecraft" { Some(crate::mods::mc_game_version().await) } else { None };
     // The live answer is the real seed even when server.properties left it blank (random).
     let mut seed = None;
     if id == "minecraft" {

@@ -67,6 +67,13 @@ export interface McInfo {
   gameVersion: string;
 }
 
+/** Mods put aside when Minecraft was upgraded. */
+export interface OldMods {
+  /** The Minecraft version they were for. */
+  gameVersion: string;
+  mods: McMod[];
+}
+
 export interface TmodMod {
   workshopId: string | null;
   name: string;
@@ -227,6 +234,10 @@ export interface VersionInfo {
   latest: string | null;
   available: string[];
   note: string | null;
+  /** NeoForge: a newer Minecraft is out; the NeoForge version that runs it. */
+  upgrade?: string | null;
+  /** How to show a version in the list ("26.3.0.119 · Minecraft 26.3"). */
+  labels?: Record<string, string>;
 }
 
 export interface AlertChecks {
