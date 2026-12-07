@@ -6,6 +6,23 @@ export const inTauri = "__TAURI_INTERNALS__" in window;
 /** True in the web version (Docker image): built with VITE_WEB=1, talks to /api. */
 export const inWeb = import.meta.env.VITE_WEB === "1";
 
+/** A page's last result, kept in this browser so it can show at once next time. */
+export function cached<T>(key: string): T | null {
+  try {
+    const v = localStorage.getItem(key);
+    return v ? (JSON.parse(v) as T) : null;
+  } catch {
+    return null;
+  }
+}
+export function remember(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* storage full or blocked: it just loads normally next time */
+  }
+}
+
 /** Copy to the clipboard. Browsers only allow navigator.clipboard on https or
  *  localhost, so the web version on http://<server>:8080 needs the old way. */
 export async function copyText(text: string): Promise<void> {

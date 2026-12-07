@@ -1,6 +1,6 @@
 [package]
 name = "homelab-manager"
-version = "0.7.7"
+version = "0.7.8"
 description = "Easy homelab manager"
 edition = "2021"
 # Two programs live here (the desktop app and the web version); `cargo run` / `tauri dev` start the app.
@@ -18,7 +18,7 @@ default = ["desktop"]
 # The desktop app (Tauri window).
 desktop = ["dep:tauri", "dep:tauri-plugin-opener", "dep:tauri-plugin-dialog"]
 # The web version (Docker image): cargo build --release --no-default-features --features web --bin homelab-web
-web = ["dep:axum", "dep:tower-http", "dep:argon2", "dep:futures-util", "tokio/process", "tokio/io-util", "tokio/signal"]
+web = ["dep:axum", "dep:tower-http", "dep:argon2", "dep:futures-util", "dep:sha2", "tokio/process", "tokio/io-util", "tokio/signal"]
 
 [[bin]]
 name = "homelab-manager"
@@ -39,5 +39,6 @@ axum = { version = "0.8", optional = true }
 tower-http = { version = "0.6", features = ["fs"], optional = true }
 argon2 = { version = "0.5", features = ["std"], optional = true }
 futures-util = { version = "0.3", default-features = false, optional = true }
+sha2 = { version = "0.11", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

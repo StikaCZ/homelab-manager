@@ -5,12 +5,13 @@
 //!   command the desktop app would, and answers with its result as JSON.
 //! - `POST /api/upload/mc_upload_mod`: a mod .jar as the raw body.
 //! - `/api/auth/*`: one password for the whole app, chosen on the first visit.
-//!   It is stored only as an Argon2 hash; sessions are random cookies kept in memory.
+//!   It is stored only as an Argon2 hash. Sessions are random cookies; only their
+//!   SHA-256 is saved (in /data), so logins survive updates and restarts.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use argon2::password_hash::rand_core::{OsRng, RngCore};
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
@@ -27,12 +28,12 @@ use serde_json::{json, Value};
 use tower_http::services::{ServeDir, ServeFile};
 
 const COOKIE: &str = "hm_session";
-const SESSION_DAYS: u64 = 30;
+const SESSION_DAYS: u64 = 90;
 
 #[derive(Default)]
 struct AppState {
-    /// session token -> when it expires
-    sessions: Mutex<HashMap<String, Instant>>,
+    /// SHA-256 of each session token -> when it expires (unix seconds)
+    sessions: Mutex<HashMap<String, u64>>,
     /// Serialises password checks so guessing is slow.
     login_lock: tokio::sync::Mutex<()>,
     /// Wrong passwords in a row (each one makes the next try wait longer).
@@ -66,12 +67,58 @@ fn token_from(headers: &HeaderMap) -> Option<String> {
     })
 }
 
+fn now_secs() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Only this is stored, so the sessions file can't be used to log in.
+fn token_hash(t: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(t.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn sessions_file() -> PathBuf {
+    crate::settings::config_dir().join("web-sessions")
+}
+
+/// Logins saved by an earlier run (lines of "hash expiry"); expired ones are dropped.
+fn load_sessions() -> HashMap<String, u64> {
+    parse_sessions(&std::fs::read_to_string(sessions_file()).unwrap_or_default(), now_secs())
+}
+
+fn parse_sessions(text: &str, now: u64) -> HashMap<String, u64> {
+    text.lines()
+        .filter_map(|l| {
+            let (h, e) = l.trim().split_once(' ')?;
+            let exp: u64 = e.parse().ok()?;
+            (h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit()) && exp > now).then(|| (h.to_string(), exp))
+        })
+        .collect()
+}
+
+fn save_sessions(s: &HashMap<String, u64>) {
+    let path = sessions_file();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let tmp = path.with_extension("tmp");
+    let text: String = s.iter().map(|(h, e)| format!("{h} {e}\n")).collect();
+    if std::fs::write(&tmp, text).is_ok() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+        }
+        let _ = std::fs::rename(&tmp, &path);
+    }
+}
+
 fn logged_in(state: &Shared, headers: &HeaderMap) -> bool {
     let Some(t) = token_from(headers) else { return false };
     let mut s = state.sessions.lock().unwrap();
-    let now = Instant::now();
+    let now = now_secs();
     s.retain(|_, exp| *exp > now);
-    s.contains_key(&t)
+    s.contains_key(&token_hash(&t))
 }
 
 fn err(status: StatusCode, msg: impl Into<String>) -> Response {
@@ -81,7 +128,11 @@ fn err(status: StatusCode, msg: impl Into<String>) -> Response {
 /// Start a session and set its cookie.
 fn session_response(state: &Shared) -> Response {
     let t = new_token();
-    state.sessions.lock().unwrap().insert(t.clone(), Instant::now() + Duration::from_secs(SESSION_DAYS * 86400));
+    {
+        let mut s = state.sessions.lock().unwrap();
+        s.insert(token_hash(&t), now_secs() + SESSION_DAYS * 86400);
+        save_sessions(&s);
+    }
     let cookie = format!("{COOKIE}={t}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}", SESSION_DAYS * 86400);
     ([(header::SET_COOKIE, cookie)], Json(json!({ "ok": true }))).into_response()
 }
@@ -148,7 +199,9 @@ async fn auth_logout(State(state): State<Shared>, headers: HeaderMap) -> Respons
         return err(StatusCode::FORBIDDEN, "Requests from other sites aren't allowed.");
     }
     if let Some(t) = token_from(&headers) {
-        state.sessions.lock().unwrap().remove(&t);
+        let mut s = state.sessions.lock().unwrap();
+        s.remove(&token_hash(&t));
+        save_sessions(&s);
     }
     ([(header::SET_COOKIE, format!("{COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"))], Json(json!({ "ok": true }))).into_response()
 }
@@ -594,7 +647,7 @@ pub async fn serve() {
     let port: u16 = std::env::var("HM_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8080);
     let dir = PathBuf::from(std::env::var("HM_WEB_DIR").unwrap_or_else(|_| "/app/dist".into()));
     let pages = ServeDir::new(&dir).fallback(ServeFile::new(dir.join("index.html")));
-    let state: Shared = Arc::new(AppState::default());
+    let state: Shared = Arc::new(AppState { sessions: Mutex::new(load_sessions()), ..Default::default() });
     let app = Router::new()
         .route("/api/health", get(health))
         .route("/api/auth", get(auth_status))
@@ -626,5 +679,16 @@ mod tests {
         assert_eq!(semver("0.10"), Some((0, 10, 0)));
         assert!(semver("v1.0.0").unwrap() > semver("0.9.9").unwrap());
         assert_eq!(semver("latest"), None);
+    }
+
+    #[test]
+    fn saved_logins() {
+        let h = super::token_hash("abc");
+        assert_eq!(h.len(), 64);
+        assert_ne!(h, "abc");
+        let text = format!("{h} 2000\n{h}x 3000\nbad\n{} 500\n", "0".repeat(64));
+        let s = super::parse_sessions(&text, 1000);
+        assert_eq!(s.len(), 1, "expired and malformed lines are dropped");
+        assert_eq!(s[&h], 2000);
     }
 }

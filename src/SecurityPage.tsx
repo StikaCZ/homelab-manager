@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { CheckCircle2, Globe, Info, ShieldCheck, XCircle, AlertTriangle } from "lucide-react";
-import { api, errorText, copyText } from "./api";
+import { api, cached, errorText, copyText, remember } from "./api";
 import type { SecurityReport, Service } from "./types";
 
 interface Props {
@@ -44,7 +44,8 @@ function CopyCmd({ cmd }: { cmd: string }) {
 
 /** Security: a checklist with a score, and a fix for each problem. */
 export function SecurityPage({ services, sshHost, lanIp, onGo, onOpenPanel, onScore }: Props) {
-  const [r, setR] = useState<SecurityReport | null>(null);
+  // The last result shows straight away; a fresh check runs behind it.
+  const [r, setR] = useState<SecurityReport | null>(() => cached<SecurityReport>("homelab.securityReport"));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -53,7 +54,9 @@ export function SecurityPage({ services, sshHost, lanIp, onGo, onOpenPanel, onSc
   async function load() {
     setChecking(true);
     try {
-      setR(await api.securityCheck());
+      const fresh = await api.securityCheck();
+      setR(fresh);
+      remember("homelab.securityReport", fresh);
       setError(null);
     } catch (e) {
       setError(errorText(e));

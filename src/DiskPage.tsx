@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { api, errorText } from "./api";
+import { api, cached, errorText, remember } from "./api";
 import { bytes } from "./format";
 import type { DiskReport } from "./types";
 
 /** Disk page: what uses space on the server, and safe clean-ups. */
 export function DiskPage() {
-  const [r, setR] = useState<DiskReport | null>(null);
+  // The last result shows straight away; a fresh measurement runs behind it.
+  const [r, setR] = useState<DiskReport | null>(() => cached<DiskReport>("homelab.diskReport"));
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -20,7 +21,9 @@ export function DiskPage() {
     try {
       // The server limits itself to ~45 s; never leave the page spinning past a minute.
       const late = new Promise<never>((_, no) => setTimeout(() => no("The server took too long to answer. Check it's online, then try again."), 60_000));
-      setR(await Promise.race([api.diskReport(), late]));
+      const fresh = await Promise.race([api.diskReport(), late]);
+      setR(fresh);
+      remember("homelab.diskReport", fresh);
       setError(null);
     } catch (e) {
       setError(errorText(e));
@@ -76,7 +79,7 @@ export function DiskPage() {
       <section className="disk-summary">
         <div className="tile-value">{bytes(r.used)} <span className="subtle">of {bytes(r.total)} used</span></div>
         <div className="meter big"><div className="meter-fill" style={{ width: `${pct}%`, background: pct > 85 ? "var(--danger)" : undefined }} /></div>
-        <button className="btn ghost small" onClick={load} disabled={!!busy}>Measure again</button>
+        <button className="btn ghost small" onClick={load} disabled={!!busy || loading}>{loading ? <><span className="spinner" /> Updating…</> : "Measure again"}</button>
       </section>
 
       <section className="nightly page-card">

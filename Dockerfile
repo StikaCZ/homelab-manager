@@ -64,5 +64,6 @@ EXPOSE 8080
 # Healthy = the web page answers.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/${HM_PORT:-8080} && printf 'GET /api/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"ok\":true' <&3"]
-ENTRYPOINT ["/usr/bin/tini", "--"]
+# -s: with pid: host (local mode) tini is not process 1, so it registers as the one that cleans up finished processes.
+ENTRYPOINT ["/usr/bin/tini", "-s", "--"]
 CMD ["homelab-web"]

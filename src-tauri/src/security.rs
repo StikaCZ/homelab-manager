@@ -18,6 +18,27 @@ def sh(args):
         return subprocess.run(args, capture_output=True, text=True, timeout=60).stdout
     except Exception:
         return ""
+def bg(args):
+    """Start a slow command now and read its answer later, so checks run side by side."""
+    try:
+        return subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    except Exception:
+        return None
+def wait(p, limit=60):
+    if p is None:
+        return ""
+    try:
+        return p.communicate(timeout=limit)[0] or ""
+    except Exception:
+        p.kill()
+        return ""
+
+# The slow ones first, all at the same time.
+import shutil
+APT_SIM = bg(["apt-get", "-s", "-o", "Debug::NoLocking=1", "upgrade"]) if shutil.which("apt-get") else None
+DOCKER_DIRS = bg(["docker", "ps", "-a", "--format", '{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.project.working_dir"}}'])
+DOCKER_IDS = bg(["docker", "ps", "-q"])
+CRON = bg(["crontab", "-l"])
 
 # --- SSH (sshd uses the first value it finds; Debian reads sshd_config.d first) ---
 seen, readable = {}, True
@@ -42,7 +63,6 @@ root = seen.get("permitrootlogin", "prohibit-password")
 add("ssh_root", root in ("no", "prohibit-password", "without-password", "forced-commands-only"), root)
 
 # --- Updates (auto_updates' detail says which package manager, for the fix) ---
-import shutil
 pm = next((p for p, cmd in (("apt", "apt-get"), ("dnf", "dnf"), ("pacman", "pacman"), ("zypper", "zypper"), ("apk", "apk")) if shutil.which(cmd)), "other")
 if pm == "apt":
     installed = os.path.exists("/usr/bin/unattended-upgrade")
@@ -54,7 +74,7 @@ if pm == "apt":
         except OSError:
             pass
     add("auto_updates", installed and enabled, "apt")
-    sim = sh(["apt-get", "-s", "-o", "Debug::NoLocking=1", "upgrade"])
+    sim = wait(APT_SIM)
     n = sum(1 for l in sim.splitlines() if l.startswith("Inst ") and "security" in l.lower())
     add("pending_updates", n == 0, n)
 elif pm == "dnf":
@@ -72,9 +92,13 @@ else:
     add("pending_updates", None, pm)
 
 # --- Minecraft servers ---
+dirs = {}
+for line in wait(DOCKER_DIRS).splitlines():
+    f = line.split("\t")
+    if len(f) == 2 and f[1].startswith("/"):
+        dirs.setdefault(f[0], f[1])
 for sid in ("minecraft", "paper", "modpack"):
-    wd = sh(["docker", "ps", "-a", "--filter", "label=com.docker.compose.project=" + sid, "--format", '{{.Label "com.docker.compose.project.working_dir"}}']).strip().splitlines()
-    p = "%s/data/server.properties" % (wd[0] if wd and wd[0].startswith("/") else "/opt/homelab/" + sid)
+    p = "%s/data/server.properties" % dirs.get(sid, "/opt/homelab/" + sid)
     if not os.path.exists(p):
         continue
     props = {}
@@ -96,7 +120,7 @@ if os.path.exists(tc):
 
 # --- Containers with full control of the server ---
 risky = []
-ids = sh(["docker", "ps", "-q"]).split()
+ids = wait(DOCKER_IDS).split()
 if ids:
     try:
         for c in json.loads(sh(["docker", "inspect"] + ids) or "[]"):
@@ -113,7 +137,7 @@ if ids:
 add("docker_risky", not risky, ", ".join(risky))
 
 # --- Safety net ---
-cron = sh(["crontab", "-l"])
+cron = wait(CRON)
 add("nightly", "# homelab-manager nightly backup" in cron)
 add("alerts", "# homelab-manager alerts" in cron)
 print(json.dumps(out))
@@ -131,16 +155,22 @@ pub struct SecurityReport {
 
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn security_check() -> Result<SecurityReport, String> {
-    let out = ssh::run_with_input("python3 -".into(), FACTS.as_bytes().to_vec()).await?;
-    let checks: Value = serde_json::from_str(out.trim().lines().last().unwrap_or("[]")).map_err(|_| format!("Unexpected answer: {}", out.trim()))?;
-    let tunnels = crate::public::list_tunnels().await.unwrap_or_else(|_| json!([]));
-    let jellyfin_no_password = if crate::settings::load().jellyfin_key.is_some() {
+    // The server check, the playit tunnels and Jellyfin all at once, not one after another.
+    let jellyfin = async {
+        if crate::settings::load().jellyfin_key.is_none() {
+            return None;
+        }
         crate::jellyfin::run_helper("users", json!({})).await.ok().and_then(|v| {
             v["noPassword"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
         })
-    } else {
-        None
     };
+    let (out, tunnels, jellyfin_no_password) = tokio::join!(
+        ssh::run_with_input("python3 -".into(), FACTS.as_bytes().to_vec()),
+        async { crate::public::list_tunnels().await.unwrap_or_else(|_| json!([])) },
+        jellyfin,
+    );
+    let out = out?;
+    let checks: Value = serde_json::from_str(out.trim().lines().last().unwrap_or("[]")).map_err(|_| format!("Unexpected answer: {}", out.trim()))?;
     Ok(SecurityReport { checks, tunnels, jellyfin_no_password })
 }
 

@@ -1514,13 +1514,14 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "homelab-manager"
-version = "0.7.7"
+version = "0.7.8"
 dependencies = [
  "argon2",
  "axum",
  "futures-util",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",

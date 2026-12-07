@@ -56,31 +56,50 @@ pub struct Leftover {
     size: u64,
 }
 
+/// Measures what uses space. Folder sizes are remembered on the server
+/// (~/.cache/homelab-manager/du-sizes) and only folders that changed since are
+/// measured again, in ONE alpine container (root-owned folders too), all at once,
+/// each with a time limit. The Docker images check runs at the same time.
+/// A folder that runs out of time is reported as "?".
+const REPORT: &str = r#"
+CACHE="$HOME/.cache/homelab-manager/du-sizes"
+mkdir -p "${CACHE%/*}" 2>/dev/null; touch "$CACHE" 2>/dev/null
+T=$(mktemp -d)
+( timeout 20 docker system df --format '{{.Type}}\t{{.Size}}\t{{.Reclaimable}}' 2>/dev/null | grep '^Images' > "$T/images" ) &
+echo @@DF@@; df -B1 --output=size,used / | tail -1
+now=$(date +%s)
+: > "$T/sizes"; : > "$T/keys"; todo=""
+add() {
+  key=$(stat -c %Y "$2" "$2"/* 2>/dev/null | sort -n | tail -1)
+  [ -n "$key" ] || key=0
+  printf '%s\t%s\n' "$2" "$key" >> "$T/keys"
+  hit=""
+  [ $((now - key)) -gt 120 ] && hit=$(awk -F'\t' -v p="$2" -v k="$key" '$1==p && $2==k {print $3; exit}' "$CACHE" 2>/dev/null)
+  if [ -n "$hit" ]; then printf '%s\t%s\t%s\n' "$1" "$2" "$hit" >> "$T/sizes"; else todo="$todo $1:$2"; fi
+}
+for d in /opt/homelab/backups/*/; do [ -d "$d" ] && add B "${d%/}"; done
+for d in /opt/homelab/.trash/*/; do [ -d "$d" ] && add T "${d%/}"; done
+for p in __LEFTOVERS__; do [ -e "$p" ] && add L "$p"; done
+if [ -n "$todo" ]; then
+  timeout 25 docker run --rm -v /:/h:ro alpine:3 sh -c '
+for kp in "$@"; do k=${kp%%:*}; p=${kp#*:}; ( s=$(timeout 20 du -sb "/h$p" 2>/dev/null | cut -f1); printf "%s\t%s\t%s\n" "$k" "$p" "${s:-?}" ) & done; wait' sh $todo >> "$T/sizes" 2>/dev/null
+fi
+wait
+echo @@BACKUPS@@; awk -F'\t' '$1=="B"{n=$2; sub(/.*\//,"",n); print n"\t"$3}' "$T/sizes"
+echo @@TRASH@@; awk -F'\t' '$1=="T"{n=$2; sub(/.*\//,"",n); print n"\t"$3}' "$T/sizes"
+echo @@LEFT@@; awk -F'\t' '$1=="L"{print $2"\t"$3}' "$T/sizes"
+echo @@IMAGES@@; cat "$T/images" 2>/dev/null
+# Remember real sizes of folders that stopped changing, for next time.
+awk -F'\t' -v now="$now" 'NR==FNR{k[$1]=$2; next} $3 ~ /^[0-9]+$/ && ($2 in k) && now - k[$2] > 120 {print $2"\t"k[$2]"\t"$3}' "$T/keys" "$T/sizes" > "$CACHE.new" 2>/dev/null && mv -f "$CACHE.new" "$CACHE"
+rm -rf "$T"
+true
+"#;
+
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn disk_report() -> Result<DiskReport, String> {
     let list = leftovers();
     let leftover_paths: String = list.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>().join(" ");
-    // Everything is measured in ONE alpine container (root-owned folders too),
-    // all folders at once, each with a time limit, so a huge folder can't make
-    // the page hang. A folder that runs out of time is reported as "?".
-    let out = ssh::run_script(format!(
-        r#"
-echo @@DF@@; df -B1 --output=size,used / | tail -1
-timeout 25 docker run --rm -v /:/h:ro alpine:3 sh -c '
-m() {{ s=$(timeout 20 du -sb "/h$2" 2>/dev/null | cut -f1); printf "%s\t%s\t%s\n" "$1" "$2" "${{s:-?}}"; }}
-for d in /h/opt/homelab/backups/*/; do [ -d "$d" ] && m B "${{d#/h}}" & done
-for d in /h/opt/homelab/.trash/*/; do [ -d "$d" ] && m T "${{d#/h}}" & done
-for p in {leftover_paths}; do [ -e "/h$p" ] && m L "$p" & done
-wait' > /tmp/hm-du.txt 2>/dev/null
-echo @@BACKUPS@@; awk -F'\t' '$1=="B"{{n=$2; sub(/\/$/,"",n); sub(/.*\//,"",n); print n"\t"$3}}' /tmp/hm-du.txt
-echo @@TRASH@@; awk -F'\t' '$1=="T"{{n=$2; sub(/\/$/,"",n); sub(/.*\//,"",n); print n"\t"$3}}' /tmp/hm-du.txt
-echo @@LEFT@@; awk -F'\t' '$1=="L"{{print $2"\t"$3}}' /tmp/hm-du.txt
-rm -f /tmp/hm-du.txt
-echo @@IMAGES@@; timeout 20 docker system df --format '{{{{.Type}}}}\t{{{{.Size}}}}\t{{{{.Reclaimable}}}}' 2>/dev/null | grep '^Images'
-true
-"#
-    ))
-    .await?;
+    let out = ssh::run_script(REPORT.replace("__LEFTOVERS__", &leftover_paths)).await?;
     Ok(parse_report(&out, &list))
 }
 
