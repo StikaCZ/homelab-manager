@@ -21,6 +21,10 @@ export interface Look {
   font: FontKey;
   corners: Corners;
   compact: boolean;
+  /** Motion effects (motion.ts): magnetic buttons, spotlight, tilt, scroll reveal… */
+  motion: boolean;
+  /** A custom cursor (dot + ring). Only with motion on, and only with a mouse. */
+  cursor: boolean;
 }
 
 export interface CardPrefs {
@@ -54,7 +58,7 @@ export const SECTION_NAMES: Record<SectionKey, string> = {
 };
 
 export const DEFAULT_UI: UiPrefs = {
-  look: { background: "none", wallpaper: "", live: "stars", matchColor: false, textSize: "normal", font: "default", corners: "normal", compact: false },
+  look: { background: "none", wallpaper: "", live: "stars", matchColor: false, textSize: "normal", font: "default", corners: "normal", compact: false, motion: true, cursor: false },
   cards: { order: [], hidden: [], names: {}, icons: {}, groups: {} },
   dashboard: { sections: (["stats", "health", "jellyfin", "servers"] as SectionKey[]).map((key) => ({ key, on: true })) },
 };
@@ -89,6 +93,8 @@ export function readUi(saved: unknown): UiPrefs {
       font: oneOf(look.font, FONTS.map((f) => f.key), "default"),
       corners: oneOf(look.corners, ["sharp", "normal", "round"] as const, "normal"),
       compact: look.compact === true,
+      motion: look.motion !== false,
+      cursor: look.cursor === true,
     },
     cards: {
       order: strings(cards.order),

@@ -334,9 +334,9 @@ export function ModsView({ service, onRestart, restarting }: Props) {
         onChange={(e) => setQuery(e.target.value)}
       />
       <div className="mod-filters">
-        <button className={`chip-btn ${category === "" ? "on" : ""}`} onClick={() => setCategory("")}>All</button>
+        <button className={`chip-btn ${category === "" ? "active" : ""}`} onClick={() => setCategory("")}>All</button>
         {modrinth.CATEGORIES.map(([id, label]) => (
-          <button key={id} className={`chip-btn ${category === id ? "on" : ""}`} onClick={() => setCategory(category === id ? "" : id)}>
+          <button key={id} className={`chip-btn ${category === id ? "active" : ""}`} onClick={() => setCategory(category === id ? "" : id)}>
             {label}
           </button>
         ))}

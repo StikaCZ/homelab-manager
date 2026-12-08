@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, Fragment } from "react";
-import { ArrowUpCircle, Archive, Bell, Menu, Clock, HardDrive, Megaphone, Paintbrush, Plus, RefreshCw, Server, Settings as SettingsIcon, ShieldCheck } from "lucide-react";
+import { ArrowUp, ArrowUpCircle, Archive, Bell, Menu, Clock, HardDrive, Megaphone, Paintbrush, Plus, RefreshCw, Server, Settings as SettingsIcon, ShieldCheck } from "lucide-react";
 import { api, errorText, inTauri, inWeb } from "./api";
 import { HostStatsBar } from "./HostStatsBar";
 import { NightlyBar } from "./NightlyBar";
@@ -24,6 +24,7 @@ import { BrandMark, applyColor, applyTheme, colorHex } from "./brand";
 import { CustomiseDialog } from "./CustomiseDialog";
 import { GameUpdatesCard } from "./GameUpdatesCard";
 import { applyLook, applyTint, arrange, readUi, showWallpaper, type UiPrefs } from "./ui";
+import { reducedMotion, startMotion } from "./motion";
 import { LiveBackground, VideoBackground } from "./LiveBackground";
 import { LIVE, openWallpaper } from "./wallpapers";
 import { Welcome } from "./Welcome";
@@ -157,6 +158,14 @@ export default function App() {
   useEffect(() => {
     applyLook(readUi(cfg?.ui).look);
   }, [cfg?.ui]);
+
+  // Motion effects (Settings → Look → Motion).
+  const [mainEl, setMainEl] = useState<HTMLElement | null>(null);
+  const motionLook = readUi(cfg?.ui).look;
+  useEffect(() => {
+    if (!motionLook.motion || !mainEl) return;
+    return startMotion(mainEl, { cursor: motionLook.cursor });
+  }, [mainEl, motionLook.motion, motionLook.cursor]);
 
   // Your wallpaper (a picture or video you added), loaded from this PC's storage.
   const [wall, setWall] = useState<{ url: string; kind: "image" | "video"; color: string | null } | null>(null);
@@ -497,9 +506,14 @@ export default function App() {
         </div>
       </aside>
 
-      <main className="main">
+      <main className="main" ref={setMainEl}>
         {ui.look.background === "live" && <LiveBackground key={`${cfg?.theme ?? "midnight"}-${tint ?? ""}`} kind={ui.look.live} accent={accent} />}
         {ui.look.background === "wallpaper" && wall?.kind === "video" && <VideoBackground src={wall.url} />}
+        {ui.look.motion && (
+          <button className="back-to-top" aria-label="Back to top" title="Back to top" onClick={() => mainEl?.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" })}>
+            <ArrowUp size={18} />
+          </button>
+        )}
         <header className="topbar">
           <button className="btn ghost icon-btn menu-btn" aria-label="Menu" onClick={() => setMenuOpen(true)}><Menu size={18} /></button>
           <div className="topbar-title">

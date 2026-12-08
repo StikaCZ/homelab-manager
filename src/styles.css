@@ -504,7 +504,7 @@ img.panel-icon[src*="capsule"] { object-fit: cover; }
 
 .switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; }
 .switch input { position: absolute; opacity: 0; pointer-events: none; }
-.switch .slider { width: 34px; height: 18px; border-radius: 9px; background: var(--border-strong); position: relative; transition: background 0.15s; }
+.switch .slider { flex: none; width: 34px; height: 18px; border-radius: 9px; background: var(--border-strong); position: relative; transition: background 0.15s; }
 .switch .slider::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
 .switch input:checked + .slider { background: var(--play-2); }
 .switch input:checked + .slider::after { transform: translateX(16px); }
@@ -967,9 +967,6 @@ code { background: var(--bg); border: 1px solid var(--border); color: var(--text
 .adopt-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .adopt-info .subtle { overflow-wrap: anywhere; }
 .mod-filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 4px; }
-.chip-btn { border: 1px solid var(--border); background: var(--panel-2); color: inherit; border-radius: 999px; padding: 4px 11px; font-size: 12.5px; cursor: pointer; }
-.chip-btn:hover { border-color: var(--accent, #4f8cff); }
-.chip-btn.on { background: var(--accent, #4f8cff); border-color: var(--accent, #4f8cff); color: #fff; }
 .mod-filters .select { margin-left: auto; }
 .load-more { align-self: center; margin: 10px auto 0; display: block; }
 .row-gap { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -1304,3 +1301,73 @@ code { background: var(--bg); border: 1px solid var(--border); color: var(--text
   .mod-row { flex-wrap: wrap; }
   pre, .update-log, .console-reply { white-space: pre-wrap; overflow-wrap: anywhere; }
 }
+
+/* =====================================================================
+   Motion (Settings → Look → Motion; motion.ts sets html[data-motion]).
+   "on" = everything; "calm" = phones/reduce-motion: top bar + back to top only.
+   ===================================================================== */
+/* 2. Cursor spotlight: card borders near the mouse light up. */
+html[data-motion="on"] :is(.card, .stat-tile, .action-card, .page-card, .catalog-item, .setup-card, .hit, .mod-row) { position: relative; }
+html[data-motion="on"] .lit::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; z-index: 2;
+  background: radial-gradient(240px circle at var(--mx, -999px) var(--my, -999px), color-mix(in srgb, var(--accent) 90%, transparent), transparent 70%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude;
+}
+/* 3. Tilt cards (+ the usual lift on hover); only the card under the mouse. */
+html[data-motion="on"] .card {
+  transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.2s ease, border-color 0.2s ease, opacity 0.5s ease var(--reveal-delay, 0ms), translate 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) var(--reveal-delay, 0ms);
+}
+html[data-motion="on"] .card:hover { transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-3px); }
+/* 4. Scroll reveal (separate from transform, so tilt and lift still work). */
+html[data-motion="on"] .reveal { opacity: 0; translate: 0 14px; }
+html[data-motion="on"] .reveal:not(.card) { transition: opacity 0.5s ease var(--reveal-delay, 0ms), translate 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) var(--reveal-delay, 0ms); }
+html[data-motion="on"] .reveal.revealed { opacity: 1; translate: none; }
+/* 1. Magnetic buttons. 6. Hover and press feedback. */
+html[data-motion="on"] :is(.btn.play, .btn.primary) { translate: var(--mgx, 0) var(--mgy, 0); }
+html[data-motion="on"] .btn { transition: filter 0.15s, background 0.15s, border-color 0.15s, box-shadow 0.2s, transform 0.12s, translate 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
+html[data-motion="on"] .btn:active:not(:disabled) { transform: scale(0.96); }
+html[data-motion="on"] .btn.play:hover:not(:disabled) { box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 35%, transparent); }
+html[data-motion="on"] :is(.nav-item, .chip-btn, .mod-row, .adopt-row, .hit) { transition: background 0.15s, border-color 0.15s, color 0.15s, translate 0.15s; }
+html[data-motion="on"] .nav-item:hover { translate: 3px 0; }
+/* 5. Sticky top bar: shrinks and turns frosted glass once you scroll. */
+html[data-motion] .topbar { position: sticky; top: 8px; z-index: 20; border: 1px solid transparent; border-radius: 14px; transition: padding 0.25s, background 0.25s, box-shadow 0.25s, border-color 0.25s; }
+html[data-motion] .topbar h1 { transition: font-size 0.25s; }
+html[data-motion] .topbar.scrolled {
+  padding: 8px 14px; border-color: var(--border);
+  background: color-mix(in srgb, var(--panel) 72%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+html[data-motion] .topbar.scrolled h1 { font-size: 17px; }
+html[data-motion] .topbar.scrolled .topbar-title p { display: none; }
+/* 7. Menus and dialogs open smoothly. */
+html[data-motion="on"] :is(.dialog, .add-dialog) { animation: motion-pop 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+html[data-motion="on"] .menu-backdrop { animation: fade 0.2s ease; }
+@keyframes motion-pop { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
+/* 9. Smooth scrolling. */
+html[data-motion="on"] .main { scroll-behavior: smooth; }
+/* 10. Back to top. */
+.back-to-top { display: none; }
+html[data-motion] .back-to-top {
+  display: grid; place-items: center; position: fixed; right: 22px; bottom: 22px; z-index: 30;
+  width: 42px; height: 42px; border-radius: 50%; border: 1px solid var(--border-strong); cursor: pointer;
+  background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--text-strong);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  opacity: 0; translate: 0 12px; pointer-events: none; transition: opacity 0.25s, translate 0.25s, background 0.15s;
+}
+html[data-motion] .main.scrolled-far .back-to-top { opacity: 1; translate: none; pointer-events: auto; }
+html[data-motion] .back-to-top:hover { background: var(--accent); color: #fff; }
+/* 8. Custom cursor. */
+html[data-cursor], html[data-cursor] * { cursor: none !important; }
+html[data-cursor] :is(input[type="text"], input[type="password"], input[type="number"], input:not([type]), textarea) { cursor: text !important; }
+.cursor-dot, .cursor-ring { position: fixed; top: 0; left: 0; pointer-events: none; z-index: 9999; border-radius: 50%; }
+.cursor-dot { width: 6px; height: 6px; margin: -3px 0 0 -3px; background: var(--accent); }
+.cursor-ring {
+  width: 30px; height: 30px; margin: -15px 0 0 -15px; border: 1.5px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  transition: width 0.2s, height 0.2s, margin 0.2s, background 0.2s, opacity 0.2s;
+}
+.cursor-ring.big { width: 46px; height: 46px; margin: -23px 0 0 -23px; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.cursor-ring.press { width: 22px; height: 22px; margin: -11px 0 0 -11px; }
+html.cursor-out :is(.cursor-dot, .cursor-ring) { opacity: 0; }
+@media (max-width: 860px) { html[data-motion] .back-to-top { right: 16px; bottom: 16px; } }

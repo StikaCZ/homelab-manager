@@ -514,6 +514,26 @@ function LookCard({ look, onChange }: { look: Look; onChange: (l: Look) => void 
               <span className="switch-label" style={{ width: "auto" }}>{look.compact ? "Smaller cards, more on screen" : "Off"}</span>
             </span>
           </label>
+          <label className="setting">
+            <span className="setting-label">Motion</span>
+            <span className="switch">
+              <input type="checkbox" checked={look.motion} onChange={() => set({ motion: !look.motion })} />
+              <span className="slider" />
+              <span className="switch-label" style={{ width: "auto" }} title="Buttons and cards react to the mouse, sections fade in, frosted top bar, back-to-top button">
+                {look.motion ? "On" : "Off"}
+              </span>
+            </span>
+          </label>
+          {look.motion && (
+            <label className="setting">
+              <span className="setting-label">Custom cursor</span>
+              <span className="switch">
+                <input type="checkbox" checked={look.cursor} onChange={() => set({ cursor: !look.cursor })} />
+                <span className="slider" />
+                <span className="switch-label" style={{ width: "auto" }}>{look.cursor ? "On" : "Off"}</span>
+              </span>
+            </label>
+          )}
         </div>
       </div>
     </section>
