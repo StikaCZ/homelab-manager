@@ -18,6 +18,7 @@ export interface ModFile {
   filename: string;
   primary: boolean;
   hashes: { sha1: string; sha512: string };
+  size: number;
 }
 
 export interface Version {
@@ -33,6 +34,7 @@ export interface Project {
   slug: string;
   title: string;
   icon_url: string | null;
+  client_side: "required" | "optional" | "unsupported" | "unknown";
 }
 
 async function get<T>(path: string): Promise<T> {

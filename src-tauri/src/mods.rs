@@ -58,11 +58,25 @@ pub struct McMod {
 pub struct McInfo {
     loader: &'static str,
     game_version: String,
+    /// "26.3.0.119", for the players' modpack.
+    neoforge: Option<String>,
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn mc_info() -> Result<McInfo, String> {
-    Ok(McInfo { loader: MC_LOADER, game_version: mc_game_version().await })
+    let neoforge = current_neoforge().await;
+    let game_version = neoforge.as_deref().and_then(neo_to_mc).unwrap_or_else(|| MC_FALLBACK.into());
+    Ok(McInfo { loader: MC_LOADER, game_version, neoforge })
+}
+
+/// Desktop app: write a file the user picked in a Save dialog (the players' modpack).
+#[cfg(feature = "desktop")]
+#[tauri::command]
+pub async fn save_file(path: String, data: Vec<u8>) -> Result<(), String> {
+    if data.len() > 50_000_000 {
+        return Err("That file is too big.".into());
+    }
+    std::fs::write(&path, data).map_err(|e| format!("Couldn't save {path}: {e}"))
 }
 
 /// Mods put aside when Minecraft was upgraded (data/mods-for-<old version>).

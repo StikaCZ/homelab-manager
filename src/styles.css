@@ -1331,7 +1331,7 @@ html[data-motion="on"] .btn.play:hover:not(:disabled) { box-shadow: 0 6px 18px c
 html[data-motion="on"] :is(.nav-item, .chip-btn, .mod-row, .adopt-row, .hit) { transition: background 0.15s, border-color 0.15s, color 0.15s, translate 0.15s; }
 html[data-motion="on"] .nav-item:hover { translate: 3px 0; }
 /* 5. Sticky top bar: shrinks and turns frosted glass once you scroll. */
-html[data-motion] .topbar { position: sticky; top: 8px; z-index: 20; border: 1px solid transparent; border-radius: 14px; transition: padding 0.25s, background 0.25s, box-shadow 0.25s, border-color 0.25s; }
+html[data-motion] .topbar { position: sticky; top: 8px; z-index: 5; border: 1px solid transparent; border-radius: 14px; transition: padding 0.25s, background 0.25s, box-shadow 0.25s, border-color 0.25s; }
 html[data-motion] .topbar h1 { transition: font-size 0.25s; }
 html[data-motion] .topbar.scrolled {
   padding: 8px 14px; border-color: var(--border);
@@ -1350,7 +1350,7 @@ html[data-motion="on"] .main { scroll-behavior: smooth; }
 /* 10. Back to top. */
 .back-to-top { display: none; }
 html[data-motion] .back-to-top {
-  display: grid; place-items: center; position: fixed; right: 22px; bottom: 22px; z-index: 30;
+  display: grid; place-items: center; position: fixed; right: 22px; bottom: 22px; z-index: 6;
   width: 42px; height: 42px; border-radius: 50%; border: 1px solid var(--border-strong); cursor: pointer;
   background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--text-strong);
   -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
@@ -1380,3 +1380,17 @@ html.cursor-out :is(.cursor-dot, .cursor-ring) { opacity: 0; }
 .chunky-buttons .btn { display: inline-flex; align-items: center; gap: 5px; }
 .chunky-auto { display: block; margin: 4px 0 12px; }
 .chunky-new .btn.play { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Mods tab: "Modpack for players" */
+.modpack-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: -4px 0 12px; }
+.modpack-row .btn { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.modpack-preview { border: 1px solid var(--border); border-radius: var(--radius); background: rgba(32, 45, 57, 0.5); padding: 14px 16px; margin: 0 0 16px; display: flex; flex-direction: column; gap: 12px; }
+.modpack-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.modpack-group { display: flex; flex-direction: column; gap: 6px; }
+.modpack-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.modpack-group li { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 5px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border); font-size: 12.5px; }
+.modpack-group li img { width: 18px; height: 18px; border-radius: 5px; }
+.modpack-group .mod-dot { width: 18px; height: 18px; border-radius: 5px; background: var(--border-strong); }
+.modpack-save { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.modpack-save label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
+.modpack-save .search { width: 240px; font-weight: 400; }

@@ -82,6 +82,7 @@ pub fn run() {
             maintenance::list_backups,
             maintenance::restore_backup,
             mods::mc_info,
+            mods::save_file,
             mods::mc_old_mods,
             mods::mc_old_mods_remove,
             mods::mc_list_mods,

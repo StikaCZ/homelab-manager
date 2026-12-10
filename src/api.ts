@@ -1,4 +1,5 @@
 import type { UiPrefs } from "./ui";
+import { downloadBlob } from "./modpack";
 import type { OldMods, Action, AlertChecks, AlertsStatus, AppKey, BlockedIp, StatusConfig, StatusInfo, AppSettings, SetupCheck, JellyfinStatus, PlayerHistory, Backup, CatalogTemplate, DiskReport, Schedule, ServerProbe, LastCopy, OffsiteStatus, GameSettings, NewWorld, ConnectionInfo, McInfo, McMod, NightlyStatus, PlayersSnapshot, RustPlugin, Service, Stats, TmodMod, VersionInfo, WorkshopItem, AppUpdateInfo, HealthIssue, PublicStatus, MediaItem, MediaProgress, JfDashboard, JoinNotify, JoinNotifyStatus, SummaryConfig, SummaryStatus, AutoUpdateConfig, AutoUpdateStatus, SecurityReport, AdoptCandidate, WebUpdateInfo, RouterStatus, GameMap, GameWatch, GameWatchStatus, ChunkyStatus, ChunkyStart } from "./types";
 
 /** True inside the Tauri window; false in a plain browser (design preview). */
@@ -101,6 +102,8 @@ export interface Api {
   listBackups(id: string): Promise<Backup[]>;
   restoreBackup(id: string, file: string): Promise<void>;
   mcInfo(): Promise<McInfo>;
+  /** Give the user a file: a Save dialog in the desktop app, a download in the browser. False if they cancelled. */
+  saveFile(fileName: string, bytes: Uint8Array): Promise<boolean>;
   mcOldMods(): Promise<OldMods[]>;
   mcOldModsRemove(gameVersion: string): Promise<void>;
   mcListMods(): Promise<McMod[]>;
@@ -246,6 +249,13 @@ const real: Api = {
   listBackups: (id) => invoke("list_backups", { id }),
   restoreBackup: (id, file) => invoke("restore_backup", { id, file }),
   mcInfo: () => invoke("mc_info"),
+  async saveFile(fileName, bytes) {
+    const { save } = await import("@tauri-apps/plugin-dialog");
+    const path = await save({ defaultPath: fileName, title: "Save modpack" });
+    if (!path) return false;
+    await invoke("save_file", { path, data: Array.from(bytes) });
+    return true;
+  },
   mcOldMods: () => invoke("mc_old_mods"),
   mcOldModsRemove: (gameVersion) => invoke("mc_old_mods_remove", { gameVersion }),
   mcListMods: () => invoke("mc_list_mods"),
@@ -1194,7 +1204,11 @@ const mock: Api = {
     }, 6000);
   },
   async mcInfo() {
-    return { loader: "neoforge", gameVersion: "1.21.1" };
+    return { loader: "neoforge", gameVersion: "1.21.1", neoforge: "21.1.228" };
+  },
+  async saveFile(fileName, bytes) {
+    downloadBlob(fileName, bytes);
+    return true;
   },
   async mcOldMods() {
     return [];
@@ -1294,6 +1308,10 @@ function sendFile(file: File, ticket: string, index: number): Promise<void> {
 /** The web version: the same calls over /api; nothing that needs the desktop window. */
 const web: Api = {
   ...real,
+  async saveFile(fileName, bytes) {
+    downloadBlob(fileName, bytes);
+    return true;
+  },
   mediaPick: (folders) => pickFiles(folders),
   async onFileDrop(cb, hover) {
     let depth = 0;

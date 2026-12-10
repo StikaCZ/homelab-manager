@@ -65,6 +65,8 @@ export interface McMod {
 export interface McInfo {
   loader: string;
   gameVersion: string;
+  /** "26.3.0.119" (null if it couldn't be read). */
+  neoforge: string | null;
 }
 
 /** Mods put aside when Minecraft was upgraded. */

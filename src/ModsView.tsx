@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Puzzle } from "lucide-react";
+import { Gauge, Package, Puzzle } from "lucide-react";
 import { api, errorText } from "./api";
 import { bytes } from "./format";
 import * as modrinth from "./modrinth";
+import { buildModpack, packBytes, type Modpack, type PackKind } from "./modpack";
 import type { McInfo, McMod, OldMods, Service } from "./types";
 
 interface Props {
@@ -36,6 +37,8 @@ export function ModsView({ service, onRestart, restarting }: Props) {
   const [oldMods, setOldMods] = useState<OldMods[]>([]);
   const [searchError, setSearchError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [pack, setPack] = useState<Modpack | null>(null);
+  const [packName, setPackName] = useState(() => localStorage.getItem("hm-modpack-name") ?? "");
   const wasRestarting = useRef(restarting);
 
   async function load() {
@@ -95,6 +98,40 @@ export function ModsView({ service, onRestart, restarting }: Props) {
     }, query ? 400 : 0);
     return () => clearTimeout(t);
   }, [query, info, category, sort]);
+
+  /** A .mrpack players import in the Modrinth App or Prism Launcher to get a matching game.
+   *  Step 1 works out what's in it and shows the list; step 2 saves it under your name. */
+  async function makeModpack(kind: PackKind) {
+    if (!info || !mods) return;
+    setWorking((w) => ({ ...w, modpack: kind }));
+    setError(null);
+    setNotice(null);
+    try {
+      setPack(await buildModpack(mods, info, kind));
+    } catch (e) {
+      setError(`Couldn't make the modpack: ${errorText(e)}`);
+    } finally {
+      setWorking((w) => {
+        const n = { ...w };
+        delete n.modpack;
+        return n;
+      });
+    }
+  }
+
+  async function savePack() {
+    if (!pack) return;
+    const name = packName.trim() || `Minecraft ${pack.gameVersion}`;
+    localStorage.setItem("hm-modpack-name", name);
+    try {
+      const { bytes, fileName } = packBytes(pack, pack.kind === "optimized" && !/optimi[sz]ed/i.test(name) ? `${name} Optimized` : name);
+      if (!(await api.saveFile(fileName, bytes))) return;
+      setNotice(`Saved ${fileName}. Players open it in the Modrinth App (+ → Import from file) or Prism Launcher (Add Instance → Import), then join.`);
+      setPack(null);
+    } catch (e) {
+      setError(`Couldn't save the modpack: ${errorText(e)}`);
+    }
+  }
 
   async function loadMore() {
     if (!info || !hits) return;
@@ -232,6 +269,52 @@ export function ModsView({ service, onRestart, restarting }: Props) {
         {info ? `Minecraft ${info.gameVersion} · ${info.loader === "neoforge" ? "NeoForge" : info.loader}. ` : ""}
         Changes apply when the server restarts. Players need the same mods in their own game.
       </p>
+      <div className="modpack-row">
+        <span className="small"><strong>Modpack for players:</strong></span>
+        <button className="btn small" disabled={!info?.neoforge || !mods || !!working.modpack} onClick={() => makeModpack("normal")} title="Just the mods needed to join">
+          {working.modpack === "normal" ? <><span className="spinner" /> Checking mods…</> : <><Package size={14} /> Normal</>}
+        </button>
+        <button className="btn small" disabled={!info?.neoforge || !mods || !!working.modpack} onClick={() => makeModpack("optimized")} title="The mods needed to join, plus Fabulously Optimized's speed-ups that work on NeoForge: Sodium, Iris shaders, Entity Culling, ImmediatelyFast, Dynamic FPS and more">
+          {working.modpack === "optimized" ? <><span className="spinner" /> Checking mods…</> : <><Gauge size={14} /> Optimized</>}
+        </button>
+        <span className="subtle small">One file that sets up the right Minecraft, NeoForge and mods. Optimized adds Sodium, Iris shaders and other FPS boosts. Make a new one after changing mods.</span>
+      </div>
+      {pack && (
+        <div className="modpack-preview">
+          <div className="modpack-head">
+            <strong>{pack.kind === "optimized" ? "Optimized" : "Normal"} modpack · {pack.entries.length} mods</strong>
+            <span className="subtle small">Minecraft {pack.gameVersion} · NeoForge {pack.neoforge}</span>
+          </div>
+          {(["join", "optional", "speed"] as const).map((k) => {
+            const list = pack.entries.filter((e) => e.kind === k);
+            if (!list.length) return null;
+            return (
+              <div key={k} className="modpack-group">
+                <span className="small subtle">{k === "join" ? "Needed to join" : k === "optional" ? "Optional (players can untick it)" : "For speed (from Fabulously Optimized)"}</span>
+                <ul>
+                  {list.map((e) => (
+                    <li key={e.file || e.title} title={e.file}>
+                      {e.icon ? <img src={e.icon} alt="" loading="lazy" /> : <span className="mod-dot" />}
+                      {e.title}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+          {pack.unknown.length > 0 && (
+            <p className="small subtle">Not on Modrinth, so not in the pack (players add these by hand): {pack.unknown.join(", ")}</p>
+          )}
+          <div className="modpack-save">
+            <label className="small">
+              Name in the launcher
+              <input className="search" placeholder={`Minecraft ${pack.gameVersion}`} value={packName} maxLength={40} onChange={(e) => setPackName(e.target.value)} />
+            </label>
+            <button className="btn play small" onClick={savePack}>Save modpack</button>
+            <button className="btn ghost small" onClick={() => setPack(null)}>Close</button>
+          </div>
+        </div>
+      )}
 
       {changed && (
         <div className="restart-banner">
