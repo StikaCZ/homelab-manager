@@ -5,6 +5,7 @@ mod alerts;
 mod appupdate;
 mod autoupdate;
 mod catalog;
+mod chunky;
 mod disk;
 mod docker;
 mod game;
@@ -53,6 +54,10 @@ pub fn run() {
             weekly::summary_get,
             weekly::summary_set,
             weekly::summary_send_now,
+            chunky::chunky_status,
+            chunky::chunky_start,
+            chunky::chunky_action,
+            chunky::chunky_auto,
             gamewatch::gamewatch_get,
             gamewatch::gamewatch_set,
             gamewatch::gamewatch_check,

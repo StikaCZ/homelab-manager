@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Globe, Shuffle } from "lucide-react";
 import { api, errorText } from "./api";
+import { ChunkyCard } from "./ChunkyCard";
 import type { GameField, GameSettings, Service } from "./types";
 
 interface Props {
@@ -95,6 +96,8 @@ export function GameSettingsView({ service, onRestart, restarting }: Props) {
           {current && <span className="subtle small">{current.detail}</span>}
         </div>
       </section>
+
+      {game === "minecraft" && <ChunkyCard />}
 
       {/* ---------------- Settings ---------------- */}
       <h3 className="maint-heading">Settings</h3>

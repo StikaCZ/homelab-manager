@@ -149,7 +149,7 @@ fn newest_first(mut events: Vec<Event>) -> Vec<Event> {
 }
 
 /// Output sections separated by "@@NAME@@" marker lines.
-fn section<'a>(out: &'a str, name: &str) -> &'a str {
+pub(crate) fn section<'a>(out: &'a str, name: &str) -> &'a str {
     let marker = format!("@@{name}@@");
     let Some(start) = out.find(&marker) else { return "" };
     let rest = &out[start + marker.len()..];
@@ -158,7 +158,7 @@ fn section<'a>(out: &'a str, name: &str) -> &'a str {
 }
 
 /// RCON replies inside a section use "##R0##" markers.
-fn rsection<'a>(out: &'a str, name: &str) -> &'a str {
+pub(crate) fn rsection<'a>(out: &'a str, name: &str) -> &'a str {
     let marker = format!("##{name}##");
     let Some(start) = out.find(&marker) else { return "" };
     let rest = &out[start + marker.len()..];

@@ -521,3 +521,34 @@ export interface GameWatchStatus {
   hasPhone: boolean;
   hasDiscord: boolean;
 }
+
+/** Chunky: generating the Minecraft world ahead of time (World tab). */
+export interface ChunkyTask {
+  world: string;
+  state: "running" | "paused" | "done";
+  chunks: number;
+  percent: number;
+  eta: string | null;
+  rate: number | null;
+  shape: string | null;
+  radius: number | null;
+  center: [number, number] | null;
+}
+export interface ChunkyStatus {
+  installed: boolean;
+  online: boolean;
+  note: string | null;
+  tasks: ChunkyTask[];
+  selection: ChunkyTask | null;
+  players: number;
+  autoPause: boolean;
+  oldAuto: boolean;
+}
+export interface ChunkyStart {
+  world: "overworld" | "the_nether" | "the_end";
+  shape: "square" | "circle";
+  radius: number;
+  center: "spawn" | "custom";
+  x?: number;
+  z?: number;
+}

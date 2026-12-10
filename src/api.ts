@@ -1,5 +1,5 @@
 import type { UiPrefs } from "./ui";
-import type { OldMods, Action, AlertChecks, AlertsStatus, AppKey, BlockedIp, StatusConfig, StatusInfo, AppSettings, SetupCheck, JellyfinStatus, PlayerHistory, Backup, CatalogTemplate, DiskReport, Schedule, ServerProbe, LastCopy, OffsiteStatus, GameSettings, NewWorld, ConnectionInfo, McInfo, McMod, NightlyStatus, PlayersSnapshot, RustPlugin, Service, Stats, TmodMod, VersionInfo, WorkshopItem, AppUpdateInfo, HealthIssue, PublicStatus, MediaItem, MediaProgress, JfDashboard, JoinNotify, JoinNotifyStatus, SummaryConfig, SummaryStatus, AutoUpdateConfig, AutoUpdateStatus, SecurityReport, AdoptCandidate, WebUpdateInfo, RouterStatus, GameMap, GameWatch, GameWatchStatus } from "./types";
+import type { OldMods, Action, AlertChecks, AlertsStatus, AppKey, BlockedIp, StatusConfig, StatusInfo, AppSettings, SetupCheck, JellyfinStatus, PlayerHistory, Backup, CatalogTemplate, DiskReport, Schedule, ServerProbe, LastCopy, OffsiteStatus, GameSettings, NewWorld, ConnectionInfo, McInfo, McMod, NightlyStatus, PlayersSnapshot, RustPlugin, Service, Stats, TmodMod, VersionInfo, WorkshopItem, AppUpdateInfo, HealthIssue, PublicStatus, MediaItem, MediaProgress, JfDashboard, JoinNotify, JoinNotifyStatus, SummaryConfig, SummaryStatus, AutoUpdateConfig, AutoUpdateStatus, SecurityReport, AdoptCandidate, WebUpdateInfo, RouterStatus, GameMap, GameWatch, GameWatchStatus, ChunkyStatus, ChunkyStart } from "./types";
 
 /** True inside the Tauri window; false in a plain browser (design preview). */
 export const inTauri = "__TAURI_INTERNALS__" in window;
@@ -181,6 +181,10 @@ export interface Api {
   /** Map tab: seed, map picture and links for a game. */
   gameMap(id: string): Promise<GameMap>;
   /** Update notifications: get / save / check now (returns what it found). */
+  chunkyStatus(): Promise<ChunkyStatus>;
+  chunkyStart(job: ChunkyStart): Promise<string>;
+  chunkyAction(action: "pause" | "continue" | "cancel"): Promise<string>;
+  chunkyAuto(enabled: boolean): Promise<void>;
   gamewatchGet(): Promise<GameWatchStatus>;
   gamewatchSet(config: GameWatch): Promise<void>;
   gamewatchCheck(config: GameWatch): Promise<string>;
@@ -318,6 +322,10 @@ const real: Api = {
   playersAction: (game, action, id, name, reason) => invoke("players_action", { game, action, id, name, reason }),
   playersTool: (game, tool, id, name, text) => invoke("players_tool", { game, tool, id, name, text }),
   gameMap: (id) => invoke("game_map", { id }),
+  chunkyStatus: () => invoke("chunky_status"),
+  chunkyStart: (job) => invoke("chunky_start", { job }),
+  chunkyAction: (action) => invoke("chunky_action", { action }),
+  chunkyAuto: (enabled) => invoke("chunky_auto", { enabled }),
   gamewatchGet: () => invoke("gamewatch_get"),
   gamewatchSet: (config) => invoke("gamewatch_set", { config }),
   gamewatchCheck: (config) => invoke("gamewatch_check", { config }),
@@ -464,6 +472,16 @@ const mockAdopt: AdoptCandidate[] = [
 
 const mockRouter: Record<string, RouterStatus> = {};
 const mockWatch: GameWatch = { enabled: false, wipe: true, phone: true, discord: false };
+const mockChunky: ChunkyStatus = {
+  installed: true,
+  online: true,
+  note: null,
+  tasks: [{ world: "minecraft:overworld", state: "running", chunks: 6440, percent: 4.53, eta: "1:55:36", rate: 19.6, shape: "square", radius: 3000, center: [1352, 761] }],
+  selection: { world: "minecraft:overworld", state: "running", chunks: 0, percent: 0, eta: null, rate: null, shape: "square", radius: 3000, center: [1352, 761] },
+  players: 0,
+  autoPause: true,
+  oldAuto: false,
+};
 
 const mock: Api = {
   async mediaPick(folders) {
@@ -1073,6 +1091,25 @@ const mock: Api = {
       actions: game === "minecraft" ? ["kick", "ban", "unban", "whitelist_add", "whitelist_remove"] : game === "rust" ? ["kick", "ban", "unban"] : ["kick", "ban"],
       notes: game === "terraria" ? ["The console pipe isn't set up yet, so the live list and kick/ban can't work. See \"Terraria console\" in the README (one restart)."] : [],
     };
+  },
+  async chunkyStatus() {
+    await sleep(400);
+    return structuredClone(mockChunky);
+  },
+  async chunkyStart(job) {
+    await sleep(800);
+    mockChunky.tasks = [{ world: `minecraft:${job.world}`, state: "running", chunks: 0, percent: 0, eta: null, rate: null, shape: job.shape, radius: job.radius, center: [job.x ?? 0, job.z ?? 0] }];
+    return "Chunky started. It works in the background; you can close this.";
+  },
+  async chunkyAction(action) {
+    await sleep(500);
+    if (action === "cancel") mockChunky.tasks = [];
+    else mockChunky.tasks.forEach((t) => (t.state = action === "pause" ? "paused" : "running"));
+    return action === "pause" ? "Paused" : action === "cancel" ? "Cancelled" : "Continuing";
+  },
+  async chunkyAuto(enabled) {
+    await sleep(500);
+    mockChunky.autoPause = enabled;
   },
   async gamewatchGet() {
     await sleep(300);

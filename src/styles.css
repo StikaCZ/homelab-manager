@@ -1371,3 +1371,12 @@ html[data-cursor] :is(input[type="text"], input[type="password"], input[type="nu
 .cursor-ring.press { width: 22px; height: 22px; margin: -11px 0 0 -11px; }
 html.cursor-out :is(.cursor-dot, .cursor-ring) { opacity: 0; }
 @media (max-width: 860px) { html[data-motion] .back-to-top { right: 16px; bottom: 16px; } }
+
+/* ---------------- Chunky (World tab, Minecraft) ---------------- */
+.chunky-intro { margin: -4px 0 10px; }
+.chunky-tasks { margin-bottom: 10px; }
+.chunky-task .mod-name { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
+.chunky-buttons { display: flex; gap: 6px; flex: none; }
+.chunky-buttons .btn { display: inline-flex; align-items: center; gap: 5px; }
+.chunky-auto { display: block; margin: 4px 0 12px; }
+.chunky-new .btn.play { display: inline-flex; align-items: center; gap: 6px; }
