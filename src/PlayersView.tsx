@@ -8,22 +8,59 @@ import { BlockedIpsProvider, BlockedIpsSection, BlockIpButton } from "./BlockedI
 
 const POLL_MS = 10000;
 
-/** Admin tools per game: [tool, button label, what it does]. Checked again on the server side. */
-const TOOLS: Record<string, { player: [string, string, string][]; server: [string, string, string][]; difficulty?: boolean; console: string }> = {
+/** One admin button. `ask` = it needs a bit of text first (shown as a small input). */
+interface Tool {
+  t: string;
+  label: string;
+  hint?: string;
+  ask?: string;
+  danger?: boolean;
+}
+interface GameTools {
+  /** Per-player actions, in groups. */
+  player: [string, Tool[]][];
+  /** Server-wide actions, in groups. */
+  server: [string, Tool[]][];
+  difficulty?: boolean;
+  console: string;
+}
+
+/** Admin tools per game. Every value is checked again on the server side. */
+const TOOLS: Record<string, GameTools> = {
   rust: {
-    player: [["admin", "Make admin", "Full admin (owner) rights"], ["unadmin", "Remove admin", ""], ["moderator", "Make moderator", "Can kick and ban"], ["unmoderator", "Remove moderator", ""]],
-    server: [["save", "Save world", ""], ["day", "Make it day", ""], ["night", "Make it night", ""], ["clear_weather", "Clear weather", ""]],
+    player: [
+      ["Rights", [{ t: "admin", label: "Make admin", hint: "Full admin (owner) rights" }, { t: "unadmin", label: "Remove admin" }, { t: "moderator", label: "Make moderator", hint: "Can kick and ban" }, { t: "unmoderator", label: "Remove moderator" }]],
+      ["Help", [{ t: "give", label: "Give item…", ask: "item and amount, e.g. wood 1000" }, { t: "tp_to", label: "Teleport to player…", ask: "other player's name" }]],
+    ],
+    server: [
+      ["Time & weather", [{ t: "day", label: "Day" }, { t: "night", label: "Night" }, { t: "clear_weather", label: "Clear weather" }, { t: "rain", label: "Storm" }, { t: "fog_off", label: "No fog" }]],
+      ["Events", [{ t: "airdrop", label: "Airdrop", hint: "Sends a cargo plane with a supply drop" }, { t: "heli", label: "Patrol helicopter" }]],
+      ["Server", [{ t: "save", label: "Save world" }, { t: "players", label: "Player list", hint: "Shows the server's status reply" }]],
+    ],
     console: "e.g. status, find kick, env.time 9",
   },
   minecraft: {
-    player: [["op", "Make operator", "Can use all commands"], ["deop", "Remove operator", ""], ["creative", "Creative", ""], ["survival", "Survival", ""], ["spectator", "Spectator", ""], ["heal", "Heal", ""]],
-    server: [["save", "Save world", ""], ["day", "Make it day", ""], ["night", "Make it night", ""], ["clear_weather", "Clear weather", ""], ["rain", "Make it rain", ""], ["whitelist_on", "Whitelist on", "Only listed players can join"], ["whitelist_off", "Whitelist off", "Anyone can join"]],
+    player: [
+      ["Game mode", [{ t: "survival", label: "Survival" }, { t: "creative", label: "Creative" }, { t: "adventure", label: "Adventure" }, { t: "spectator", label: "Spectator" }]],
+      ["Help", [{ t: "heal", label: "Heal" }, { t: "feed", label: "Feed" }, { t: "night_vision", label: "Night vision (10 min)" }, { t: "clear_effects", label: "Clear effects" }, { t: "xp", label: "+10 XP levels" }, { t: "give", label: "Give item…", ask: "item and amount, e.g. diamond 5" }]],
+      ["Teleport", [{ t: "tp_to", label: "Send to player…", ask: "other player's name" }, { t: "tp_here", label: "Bring player here…", ask: "player to bring" }, { t: "tp_xyz", label: "Send to coordinates…", ask: "X Y Z, e.g. 100 70 -200" }]],
+      ["Rights & fun", [{ t: "op", label: "Make operator", hint: "Can use all commands" }, { t: "deop", label: "Remove operator" }, { t: "smite", label: "Lightning ⚡", hint: "Strikes them with lightning (it hurts)", danger: true }]],
+    ],
+    server: [
+      ["Time", [{ t: "day", label: "Morning" }, { t: "noon", label: "Noon" }, { t: "night", label: "Evening" }, { t: "midnight", label: "Midnight" }]],
+      ["Weather", [{ t: "clear_weather", label: "Clear" }, { t: "rain", label: "Rain" }, { t: "thunder", label: "Thunderstorm" }]],
+      ["Less lag", [{ t: "clear_items", label: "Remove dropped items", hint: "Deletes every item lying on the ground (in loaded areas)" }, { t: "clear_xp_orbs", label: "Remove XP orbs" }, { t: "tps", label: "Check lag (TPS)" }]],
+      ["Server", [{ t: "save", label: "Save world" }, { t: "reload", label: "Reload data packs" }, { t: "whitelist_on", label: "Whitelist on", hint: "Only listed players can join" }, { t: "whitelist_off", label: "Whitelist off", hint: "Anyone can join" }]],
+    ],
     difficulty: true,
     console: "e.g. list, tp Steve 0 80 0, give Steve diamond 5",
   },
   terraria: {
     player: [],
-    server: [["save", "Save world", ""], ["dawn", "Dawn", ""], ["noon", "Noon", ""], ["dusk", "Dusk", ""], ["midnight", "Midnight", ""], ["settle", "Settle water", "Settles all liquids"]],
+    server: [
+      ["Time", [{ t: "dawn", label: "Dawn" }, { t: "noon", label: "Noon" }, { t: "dusk", label: "Dusk" }, { t: "midnight", label: "Midnight" }]],
+      ["Server", [{ t: "save", label: "Save world" }, { t: "settle", label: "Settle water", hint: "Settles all liquids" }]],
+    ],
     console: "e.g. playing, time, motd",
   },
 };
@@ -53,6 +90,10 @@ export function PlayersView({ service, onOpenUrl }: { service: Service; onOpenUr
   const [message, setMessage] = useState("");
   const [command, setCommand] = useState("");
   const [consoleReply, setConsoleReply] = useState<string | null>(null);
+  /** The player whose Manage panel is open. */
+  const [managing, setManaging] = useState<string | null>(null);
+  /** A tool waiting for its bit of text: key "tool:playerId". */
+  const [asked, setAsked] = useState<{ key: string; text: string } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -90,7 +131,7 @@ export function PlayersView({ service, onOpenUrl }: { service: Service; onOpenUr
     setNotice(null);
     try {
       const reply = await api.playersTool(game, t, id, name, text);
-      if (t === "console") setConsoleReply(reply);
+      if (t === "console" || t === "players" || t === "tps") setConsoleReply(reply);
       else setNotice(reply);
     } catch (e) {
       setError(errorText(e));
@@ -149,9 +190,42 @@ export function PlayersView({ service, onOpenUrl }: { service: Service; onOpenUr
                         ].filter(Boolean).join(" · ") || " "}
                       </span>
                     </div>
-                    <BlockIpButton ip={p.address} note={`${p.name} (${service.name})`} />
-                    <PlayerTools tools={TOOLS[game]?.player ?? []} p={p} busy={busy} onTool={(t) => tool(t, p.id, p.name)} />
-                    <PlayerActions p={p} can={can} busy={busy} onAsk={(action) => setAsking({ action, id: p.id, name: p.name })} />
+                    {busy?.endsWith(`:${p.id}`) && <span className="subtle"><span className="spinner" /></span>}
+                    <button className={`btn small ${managing === p.id ? "play" : "ghost"}`} onClick={() => { setManaging(managing === p.id ? null : p.id); setAsked(null); }}>
+                      {managing === p.id ? "Close" : "Manage"}
+                    </button>
+                    {managing === p.id && (
+                      <div className="manage-panel">
+                        {(TOOLS[game]?.player ?? []).map(([group, tools]) => (
+                          <div key={group} className="tool-group">
+                            <span className="tool-group-name">{group}</span>
+                            <div className="admin-buttons">
+                              {tools.map((x) => (
+                                <button key={x.t} className={`btn small ${x.danger ? "ghost danger-text" : "ghost"}`} title={x.hint ?? x.label} disabled={!!busy}
+                                  onClick={() => (x.ask ? setAsked({ key: `${x.t}:${p.id}`, text: "" }) : tool(x.t, p.id, p.name))}>
+                                  {x.label}
+                                </button>
+                              ))}
+                            </div>
+                            {tools.filter((x) => x.ask && asked?.key === `${x.t}:${p.id}`).map((x) => (
+                              <form key={x.t} className="install-row" onSubmit={(e) => { e.preventDefault(); if (asked?.text.trim()) { tool(x.t, p.id, p.name, asked.text.trim()); setAsked(null); } }}>
+                                <input className="search" autoFocus placeholder={x.ask} maxLength={80} value={asked?.text ?? ""} onChange={(e) => setAsked({ key: `${x.t}:${p.id}`, text: e.target.value })} />
+                                <button className="btn play small" type="submit" disabled={!asked?.text.trim() || !!busy}>{x.label.replace("…", "")}</button>
+                                <button className="btn ghost small" type="button" onClick={() => setAsked(null)}>Cancel</button>
+                              </form>
+                            ))}
+                          </div>
+                        ))}
+                        <div className="tool-group">
+                          <span className="tool-group-name">Moderation</span>
+                          <div className="admin-buttons">
+                            {can("kick") && <button className="btn ghost small" disabled={!!busy} onClick={() => setAsking({ action: "kick", id: p.id, name: p.name })}>Kick</button>}
+                            {can("ban") && <button className="btn ghost small danger-text" disabled={!!busy} onClick={() => setAsking({ action: "ban", id: p.id, name: p.name })}>Ban</button>}
+                            <BlockIpButton ip={p.address} note={`${p.name} (${service.name})`} />
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </li>
                 );
               })}
@@ -181,12 +255,19 @@ export function PlayersView({ service, onOpenUrl }: { service: Service; onOpenUr
                 <input className="search wide" placeholder="Message to everyone on the server…" maxLength={200} value={message} onChange={(e) => setMessage(e.target.value)} />
                 <button className="btn play" type="submit" disabled={!message.trim() || !!busy}>Send</button>
               </form>
+              {TOOLS[game].server.map(([group, tools]) => (
+                <div key={group} className="tool-group">
+                  <span className="tool-group-name">{group}</span>
+                  <div className="admin-buttons">
+                    {tools.map((x) => (
+                      <button key={x.t} className="btn ghost small" title={x.hint ?? x.label} disabled={!!busy} onClick={() => tool(x.t)}>
+                        {busy === `${x.t}:` ? <span className="spinner" /> : x.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
               <div className="admin-buttons">
-                {TOOLS[game].server.map(([t, label, hint]) => (
-                  <button key={t} className="btn ghost small" title={hint || label} disabled={!!busy} onClick={() => tool(t)}>
-                    {busy === `${t}:` ? <span className="spinner" /> : label}
-                  </button>
-                ))}
                 {TOOLS[game].difficulty && (
                   <select className="search small-select" value="" disabled={!!busy} onChange={(e) => e.target.value && tool("difficulty", "", "", e.target.value)} aria-label="Difficulty">
                     <option value="">Difficulty…</option>
@@ -203,12 +284,16 @@ export function PlayersView({ service, onOpenUrl }: { service: Service; onOpenUr
           )}
 
           {/* ---- History: IPs, sessions, playtime ---- */}
-          <PlayerHistory game={game} onOpenUrl={onOpenUrl} />
+          <details className="settings-group">
+            <summary><h3 className="maint-heading">History &amp; playtime</h3></summary>
+            <PlayerHistory game={game} onOpenUrl={onOpenUrl} />
+          </details>
 
           {/* ---- Cheat warnings ---- */}
-          <h3 className="maint-heading">
+          <details className="settings-group" open={warnings.length > 0}>
+          <summary><h3 className="maint-heading">
             Warnings <span className={`subtle ${warnings.length ? "fail-text" : ""}`}>({warnings.length})</span>
-          </h3>
+          </h3></summary>
           {warnings.length === 0 ? (
             <p className="subtle">No warnings since the server started.</p>
           ) : (
@@ -221,9 +306,11 @@ export function PlayersView({ service, onOpenUrl }: { service: Service; onOpenUr
               )}
             </ul>
           )}
+          </details>
 
           {/* ---- Activity & chat ---- */}
-          <div className="add-head">
+          <details className="settings-group" open>
+          <summary className="add-head">
             <h3 className="maint-heading">Activity &amp; chat</h3>
             <div className="chips">
               {(["all", "people", "chat", "warn"] as Filter[]).map((f) => (
@@ -232,18 +319,19 @@ export function PlayersView({ service, onOpenUrl }: { service: Service; onOpenUr
                 </button>
               ))}
             </div>
-          </div>
+          </summary>
           <input className="search wide" placeholder="Search by player or text…" value={search} onChange={(e) => setSearch(e.target.value)} />
           {shown.length === 0 ? (
             <p className="subtle">Nothing here yet. History covers the time since the server last started.</p>
           ) : (
             <ul className="events">{shown.slice(0, 300).map((e, i) => <EventRow key={i} e={e} />)}</ul>
           )}
+          </details>
 
           {/* ---- Bans ---- */}
           {(snap.bans.length > 0 || can("unban")) && (
-            <>
-              <h3 className="maint-heading">Banned <span className="subtle">({snap.bans.length})</span></h3>
+            <details className="settings-group">
+              <summary><h3 className="maint-heading">Banned <span className="subtle">({snap.bans.length})</span></h3></summary>
               {snap.bans.length === 0 ? (
                 <p className="subtle">Nobody's banned.</p>
               ) : (
@@ -263,13 +351,13 @@ export function PlayersView({ service, onOpenUrl }: { service: Service; onOpenUr
                   ))}
                 </ul>
               )}
-            </>
+            </details>
           )}
 
           {/* ---- Whitelist (Minecraft) ---- */}
           {snap.whitelist && (
-            <>
-              <h3 className="maint-heading">Whitelist <span className="subtle">({snap.whitelist.length}): only these players can join</span></h3>
+            <details className="settings-group">
+              <summary><h3 className="maint-heading">Whitelist <span className="subtle">({snap.whitelist.length}): only these players can join</span></h3></summary>
               <div className="wl">
                 {snap.whitelist.map((n) => (
                   <span key={n} className="wl-name">
@@ -295,34 +383,13 @@ export function PlayersView({ service, onOpenUrl }: { service: Service; onOpenUr
                   <button className="btn play" type="submit" disabled={!wlName.trim() || !!busy}>+ Add</button>
                 </form>
               )}
-            </>
+            </details>
           )}
         </>
       )}
       {snap && <BlockedIpsSection />}
     </div>
     </BlockedIpsProvider>
-  );
-}
-
-/** Per-player admin tools (make admin, game mode…) in a small menu. */
-function PlayerTools({ tools, p, busy, onTool }: { tools: [string, string, string][]; p: Player; busy: string | null; onTool: (t: string) => void }) {
-  if (!tools.length) return null;
-  return (
-    <select className="search small-select" value="" disabled={!!busy} onChange={(e) => e.target.value && onTool(e.target.value)} aria-label={`Admin tools for ${p.name}`}>
-      <option value="">Admin…</option>
-      {tools.map(([t, label, hint]) => <option key={t} value={t} title={hint}>{label}</option>)}
-    </select>
-  );
-}
-
-function PlayerActions({ p, can, busy, onAsk }: { p: Player; can: (a: string) => boolean; busy: string | null; onAsk: (a: string) => void }) {
-  if (busy?.endsWith(`:${p.id}`)) return <span className="subtle"><span className="spinner" /> Working…</span>;
-  return (
-    <>
-      {can("kick") && <button className="btn ghost small" disabled={!!busy} onClick={() => onAsk("kick")}>Kick</button>}
-      {can("ban") && <button className="btn ghost small danger-text" disabled={!!busy} onClick={() => onAsk("ban")}>Ban</button>}
-    </>
   );
 }
 

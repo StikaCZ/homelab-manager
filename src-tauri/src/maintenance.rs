@@ -138,6 +138,17 @@ esac
 
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn update_service(id: String) -> Result<UpdateResult, String> {
+    // For the activity log (Logs tab → What the app did).
+    let log_svc = id.clone();
+    let log_note = "Updated to the newest version".to_string();
+    let r = update_service_inner(id).await;
+    if r.is_ok() {
+        crate::activity::log(&log_svc, &log_note).await;
+    }
+    r
+}
+
+async fn update_service_inner(id: String) -> Result<UpdateResult, String> {
     stack_containers(&id).await?;
     let out = ssh::run_script(UPDATE_SCRIPT.replace("__ID__", &id).replace("__HM_SH__", crate::docker::HM_SH)).await?;
     Ok(UpdateResult { updated: out.trim().ends_with("updated") })
@@ -145,6 +156,17 @@ pub async fn update_service(id: String) -> Result<UpdateResult, String> {
 
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn backup_service(id: String) -> Result<String, String> {
+    // For the activity log (Logs tab → What the app did).
+    let log_svc = id.clone();
+    let log_note = "Made a backup".to_string();
+    let r = backup_service_inner(id).await;
+    if r.is_ok() {
+        crate::activity::log(&log_svc, &log_note).await;
+    }
+    r
+}
+
+async fn backup_service_inner(id: String) -> Result<String, String> {
     let names = stack_containers(&id).await?;
     let script = [COMMON, BACKUP_SCRIPT]
         .concat()
@@ -158,6 +180,17 @@ pub async fn backup_service(id: String) -> Result<String, String> {
 
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn restore_backup(id: String, file: String) -> Result<(), String> {
+    // For the activity log (Logs tab → What the app did).
+    let log_svc = id.clone();
+    let log_note = format!("Restored backup {file}");
+    let r = restore_backup_inner(id, file).await;
+    if r.is_ok() {
+        crate::activity::log(&log_svc, &log_note).await;
+    }
+    r
+}
+
+async fn restore_backup_inner(id: String, file: String) -> Result<(), String> {
     if !is_valid_backup_name(&id, &file) {
         return Err(format!("'{file}' isn't a backup of {id}."));
     }

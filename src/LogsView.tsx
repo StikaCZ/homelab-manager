@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, errorText, copyText } from "./api";
-import type { Service } from "./types";
+import type { LogSource, Service } from "./types";
 
 const POLL_MS = 2000;
 const LINE_OPTIONS = [200, 500, 2000];
@@ -24,18 +24,30 @@ export function LogsView({ service }: Props) {
   const [query, setQuery] = useState("");
   const [follow, setFollow] = useState(true);
   const [copied, setCopied] = useState(false);
+  /** "live" (the server's output) or a key from logSources. */
+  const [source, setSource] = useState("live");
+  const [sources, setSources] = useState<LogSource[]>([]);
   const boxRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
+  // Other logs to pick from (earlier runs, crashes, background jobs, what the app did).
+  useEffect(() => {
+    setSource("live");
+    api.logSources(service.id).then(setSources).catch(() => setSources([]));
+  }, [service.id]);
+
   // Poll loop: one request at a time, waits for each to finish.
+  // Old runs and crash reports don't change, so they're read once.
+  const fixed = source.startsWith("mc-old:") || source.startsWith("mc-crash:");
   useEffect(() => {
     if (paused) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
+    setRaw(null);
     const tick = async () => {
       if (!document.hidden) {
         try {
-          const text = await api.getLogs(service.id, lines);
+          const text = source === "live" ? await api.getLogs(service.id, lines) : await api.logRead(service.id, source, lines);
           if (stopped) return;
           setRaw(text);
           setError(null);
@@ -43,14 +55,14 @@ export function LogsView({ service }: Props) {
           if (!stopped) setError(errorText(e));
         }
       }
-      if (!stopped) timer = setTimeout(tick, POLL_MS);
+      if (!stopped && !fixed) timer = setTimeout(tick, source === "live" ? POLL_MS : POLL_MS * 3);
     };
     tick();
     return () => {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [service.id, lines, paused]);
+  }, [service.id, lines, paused, source, fixed]);
 
   // Keyboard: Esc clears the search (the panel closes on Esc otherwise), Ctrl/Cmd+F focuses it.
   useEffect(() => {
@@ -104,6 +116,21 @@ export function LogsView({ service }: Props) {
   return (
     <>
       <div className="logs-tools toolbar">
+        {sources.length > 0 && (
+          <select className="select logs-source" value={source} onChange={(e) => setSource(e.target.value)} title="Which log to show">
+            <option value="live">Live output</option>
+            {(["App", "Earlier", "Crashes", "Background"] as const).map((g) => {
+              const list = sources.filter((x) => x.group === g);
+              if (!list.length) return null;
+              const label = { App: "What the app did", Earlier: "Earlier logs", Crashes: "Crash reports", Background: "Background jobs" }[g];
+              return (
+                <optgroup key={g} label={label}>
+                  {list.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+                </optgroup>
+              );
+            })}
+          </select>
+        )}
         <input
           ref={searchRef}
           className="search"
@@ -130,7 +157,7 @@ export function LogsView({ service }: Props) {
         <div className="logs-box" ref={boxRef} onScroll={onScroll}>
           {raw === null && !error && <div className="subtle pad">Loading logs…</div>}
           {raw !== null && shown.length === 0 && (
-            <div className="subtle pad">{query ? `No lines match "${query}".` : "This service hasn't logged anything yet."}</div>
+            <div className="subtle pad">{query ? `No lines match "${query}".` : source === "live" ? "This service hasn't logged anything yet." : "This log is empty."}</div>
           )}
           {shown.map((l, i) => (
             <div key={i} className={`log-line ${l.level}`}>
@@ -143,7 +170,7 @@ export function LogsView({ service }: Props) {
         <footer className="logs-foot subtle">
           <span>
             {query ? `${shown.length} of ${parsed.length} lines` : `${parsed.length} lines`}
-            {paused ? " · paused" : " · live"}
+            {paused ? " · paused" : fixed ? "" : " · live"}
           </span>
           {!follow && (
             <button className="btn ghost small" onClick={() => setFollow(true)}>

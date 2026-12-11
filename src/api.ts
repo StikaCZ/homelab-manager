@@ -1,6 +1,6 @@
 import type { UiPrefs } from "./ui";
 import { downloadBlob } from "./modpack";
-import type { OldMods, Action, AlertChecks, AlertsStatus, AppKey, BlockedIp, StatusConfig, StatusInfo, AppSettings, SetupCheck, JellyfinStatus, PlayerHistory, Backup, CatalogTemplate, DiskReport, Schedule, ServerProbe, LastCopy, OffsiteStatus, GameSettings, NewWorld, ConnectionInfo, McInfo, McMod, NightlyStatus, PlayersSnapshot, RustPlugin, Service, Stats, TmodMod, VersionInfo, WorkshopItem, AppUpdateInfo, HealthIssue, PublicStatus, MediaItem, MediaProgress, JfDashboard, JoinNotify, JoinNotifyStatus, SummaryConfig, SummaryStatus, AutoUpdateConfig, AutoUpdateStatus, SecurityReport, AdoptCandidate, WebUpdateInfo, RouterStatus, GameMap, GameWatch, GameWatchStatus, ChunkyStatus, ChunkyStart, DhStart } from "./types";
+import type { OldMods, Action, AlertChecks, AlertsStatus, AppKey, BlockedIp, StatusConfig, StatusInfo, AppSettings, SetupCheck, JellyfinStatus, PlayerHistory, Backup, CatalogTemplate, DiskReport, Schedule, ServerProbe, LastCopy, OffsiteStatus, GameSettings, NewWorld, ConnectionInfo, McInfo, McMod, NightlyStatus, PlayersSnapshot, RustPlugin, Service, Stats, TmodMod, VersionInfo, WorkshopItem, AppUpdateInfo, HealthIssue, PublicStatus, MediaItem, MediaProgress, JfDashboard, JoinNotify, JoinNotifyStatus, SummaryConfig, SummaryStatus, AutoUpdateConfig, AutoUpdateStatus, SecurityReport, AdoptCandidate, WebUpdateInfo, RouterStatus, GameMap, GameWatch, GameWatchStatus, ChunkyStatus, ChunkyStart, DhStart, CrashCheck, McMemory, McLag, RestartStatus, DrivesReport, LogSource, ServiceHealth, GameMods, GameModHit, GameRules, LiveMap, WorldBorder } from "./types";
 
 /** True inside the Tauri window; false in a plain browser (design preview). */
 export const inTauri = "__TAURI_INTERNALS__" in window;
@@ -101,16 +101,17 @@ export interface Api {
   backupService(id: string): Promise<string>;
   listBackups(id: string): Promise<Backup[]>;
   restoreBackup(id: string, file: string): Promise<void>;
-  mcInfo(): Promise<McInfo>;
+  /** Mods for any Minecraft server: `server` is its id ("minecraft", "paper", "fabric"…). */
+  mcInfo(server: string): Promise<McInfo>;
   /** Give the user a file: a Save dialog in the desktop app, a download in the browser. False if they cancelled. */
   saveFile(fileName: string, bytes: Uint8Array): Promise<boolean>;
-  mcOldMods(): Promise<OldMods[]>;
-  mcOldModsRemove(gameVersion: string): Promise<void>;
-  mcListMods(): Promise<McMod[]>;
-  mcSetEnabled(file: string, enabled: boolean): Promise<void>;
-  mcRemoveMod(file: string): Promise<void>;
-  mcInstallUrl(url: string, file: string, sha512: string): Promise<void>;
-  mcUploadMod(file: File): Promise<void>;
+  mcOldMods(server: string): Promise<OldMods[]>;
+  mcOldModsRemove(server: string, gameVersion: string): Promise<void>;
+  mcListMods(server: string): Promise<McMod[]>;
+  mcSetEnabled(server: string, file: string, enabled: boolean): Promise<void>;
+  mcRemoveMod(server: string, file: string): Promise<void>;
+  mcInstallUrl(server: string, url: string, file: string, sha512: string): Promise<void>;
+  mcUploadMod(server: string, file: File): Promise<void>;
   tmList(): Promise<TmodMod[]>;
   tmSetEnabled(name: string, enabled: boolean): Promise<void>;
   tmInstall(link: string): Promise<string>;
@@ -191,6 +192,43 @@ export interface Api {
   chunkyAuto(enabled: boolean): Promise<void>;
   dhStart(job: DhStart): Promise<string>;
   dhStop(): Promise<string>;
+  /** Logs tab: earlier runs, crash reports, background jobs and what the app did. */
+  logSources(id: string): Promise<LogSource[]>;
+  logRead(id: string, key: string, lines: number): Promise<string>;
+  /** Minecraft health. */
+  mcCrashCheck(): Promise<CrashCheck>;
+  mcMemory(): Promise<McMemory>;
+  mcMemorySet(gb: number): Promise<string>;
+  mcLag(): Promise<McLag>;
+  /** A 30-second spark recording; returns its link. */
+  mcLagProfile(): Promise<string>;
+  mcRestartStatus(): Promise<RestartStatus>;
+  mcRestartCountdown(minutes: number, reason: string): Promise<string>;
+  mcRestartCancel(): Promise<string>;
+  /** Disk page: drive health and moving Minecraft to another disk. */
+  drivesReport(): Promise<DrivesReport>;
+  drivePrepare(name: string, confirm: string): Promise<string>;
+  mcMoveTo(name: string): Promise<string>;
+  mcMoveCleanup(): Promise<string>;
+  /** Any server: CPU, memory, restarts and recent errors. */
+  serviceHealth(id: string): Promise<ServiceHealth>;
+  /** Mods for Valheim, Don't Starve Together, Project Zomboid and Luanti. */
+  gameModsList(id: string): Promise<GameMods>;
+  gameModsSearch(id: string, query: string): Promise<GameModHit[]>;
+  gameModsAdd(id: string, reference: string): Promise<string>;
+  gameModsRemove(id: string, item: string): Promise<string>;
+  /** Minecraft game rules (tick speed, sleeping…): read and change live. */
+  gameRules(id: string): Promise<GameRules>;
+  gameRuleSet(id: string, key: string, value: string): Promise<string>;
+  /** Live Minecraft map (squaremap) in the Map tab. */
+  liveMapStatus(id: string): Promise<LiveMap>;
+  /** Minecraft world border: read, and set (size 0 = remove). */
+  mcBorder(id: string): Promise<WorldBorder>;
+  mcBorderSet(id: string, x: number, z: number, size: number, seconds: number): Promise<string>;
+  /** Chunkbase in its own app window (desktop) or a new tab (web). */
+  openMapWindow(url: string): Promise<void>;
+  liveMapSetup(id: string): Promise<string>;
+  liveMapRender(id: string, what: "spawn" | "all" | "cancel"): Promise<string>;
   gamewatchGet(): Promise<GameWatchStatus>;
   gamewatchSet(config: GameWatch): Promise<void>;
   gamewatchCheck(config: GameWatch): Promise<string>;
@@ -251,7 +289,7 @@ const real: Api = {
   backupService: (id) => invoke("backup_service", { id }),
   listBackups: (id) => invoke("list_backups", { id }),
   restoreBackup: (id, file) => invoke("restore_backup", { id, file }),
-  mcInfo: () => invoke("mc_info"),
+  mcInfo: (server) => invoke("mc_info", { server }),
   async saveFile(fileName, bytes) {
     const { save } = await import("@tauri-apps/plugin-dialog");
     const path = await save({ defaultPath: fileName, title: "Save modpack" });
@@ -259,12 +297,12 @@ const real: Api = {
     await invoke("save_file", { path, data: Array.from(bytes) });
     return true;
   },
-  mcOldMods: () => invoke("mc_old_mods"),
-  mcOldModsRemove: (gameVersion) => invoke("mc_old_mods_remove", { gameVersion }),
-  mcListMods: () => invoke("mc_list_mods"),
-  mcSetEnabled: (file, enabled) => invoke("mc_set_enabled", { file, enabled }),
-  mcRemoveMod: (file) => invoke("mc_remove_mod", { file }),
-  mcInstallUrl: (url, file, sha512) => invoke("mc_install_url", { url, file, sha512 }),
+  mcOldMods: (server) => invoke("mc_old_mods", { server }),
+  mcOldModsRemove: (server, gameVersion) => invoke("mc_old_mods_remove", { server, gameVersion }),
+  mcListMods: (server) => invoke("mc_list_mods", { server }),
+  mcSetEnabled: (server, file, enabled) => invoke("mc_set_enabled", { server, file, enabled }),
+  mcRemoveMod: (server, file) => invoke("mc_remove_mod", { server, file }),
+  mcInstallUrl: (server, url, file, sha512) => invoke("mc_install_url", { server, url, file, sha512 }),
   tmList: () => invoke("tm_list_mods"),
   tmSetEnabled: (name, enabled) => invoke("tm_set_enabled", { name, enabled }),
   tmInstall: (link) => invoke("tm_install", { link }),
@@ -342,13 +380,40 @@ const real: Api = {
   chunkyAuto: (enabled) => invoke("chunky_auto", { enabled }),
   dhStart: (job) => invoke("dh_start", { job }),
   dhStop: () => invoke("dh_stop"),
+  logSources: (id) => invoke("log_sources", { id }),
+  logRead: (id, key, lines) => invoke("log_read", { id, key, lines }),
+  mcCrashCheck: () => invoke("mc_crash_check"),
+  mcMemory: () => invoke("mc_memory"),
+  mcMemorySet: (gb) => invoke("mc_memory_set", { gb }),
+  mcLag: () => invoke("mc_lag"),
+  mcLagProfile: () => invoke("mc_lag_profile"),
+  mcRestartStatus: () => invoke("mc_restart_status"),
+  mcRestartCountdown: (minutes, reason) => invoke("mc_restart_countdown", { minutes, reason }),
+  mcRestartCancel: () => invoke("mc_restart_cancel"),
+  drivesReport: () => invoke("drives_report"),
+  drivePrepare: (name, confirm) => invoke("drive_prepare", { name, confirm }),
+  mcMoveTo: (name) => invoke("mc_move_to", { name }),
+  mcMoveCleanup: () => invoke("mc_move_cleanup"),
+  serviceHealth: (id) => invoke("service_health", { id }),
+  gameModsList: (id) => invoke("game_mods_list", { id }),
+  gameModsSearch: (id, query) => invoke("game_mods_search", { id, query }),
+  gameModsAdd: (id, reference) => invoke("game_mods_add", { id, reference }),
+  gameModsRemove: (id, item) => invoke("game_mods_remove", { id, item }),
+  gameRules: (id) => invoke("game_rules", { id }),
+  gameRuleSet: (id, key, value) => invoke("game_rule_set", { id, key, value }),
+  liveMapStatus: (id) => invoke("live_map_status", { id }),
+  mcBorder: (id) => invoke("mc_border", { id }),
+  mcBorderSet: (id, x, z, size, seconds) => invoke("mc_border_set", { id, x, z, size, seconds }),
+  openMapWindow: (url) => invoke("open_map_window", { url }),
+  liveMapSetup: (id) => invoke("live_map_setup", { id }),
+  liveMapRender: (id, what) => invoke("live_map_render", { id, what }),
   gamewatchGet: () => invoke("gamewatch_get"),
   gamewatchSet: (config) => invoke("gamewatch_set", { config }),
   gamewatchCheck: (config) => invoke("gamewatch_check", { config }),
-  mcUploadMod: async (file) => {
+  mcUploadMod: async (server, file) => {
     const core = await import("@tauri-apps/api/core");
     const bytes = new Uint8Array(await file.arrayBuffer());
-    await core.invoke("mc_upload_mod", bytes, { headers: { "x-filename": file.name } });
+    await core.invoke("mc_upload_mod", bytes, { headers: { "x-filename": file.name, "x-server": server } });
   },
   openUrl: async (url) => {
     const opener = await import("@tauri-apps/plugin-opener");
@@ -375,7 +440,7 @@ const mockJf = { key: false, theme: "", gpu: "none", plugins: [] as string[], li
 const mockOffsite: OffsiteStatus = { enabled: true, dest: "/home/you/HomelabBackups", lastCopy: null, storedBytes: 0, storedFiles: 0 };
 const mockGames: Record<string, GameSettings> = {
   minecraft: {
-    running: true, newWorldOptions: [],
+    running: true, newWorldOptions: [], gameRules: true,
     fields: [
       { key: "motd", label: "Message of the day", kind: "text", value: "Survival World", options: [], min: null, max: null, help: "Shown in the multiplayer server list." },
       { key: "max-players", label: "Max players", kind: "number", value: "10", options: [], min: 1, max: 100, help: "" },
@@ -498,6 +563,28 @@ const mockChunky: ChunkyStatus = {
   autoPause: true,
   oldAuto: false,
   dh: { running: false, wanted: true, finished: false, world: "minecraft:overworld", radius: 20000, center: [1352, 761], percent: null, eta: null, rate: null },
+};
+
+let mockBorder: WorldBorder = { available: true, note: null, centerX: 0, centerZ: 0, size: 59999968, off: true, players: [], chunky: [1024, 464, 50000, "square"] };
+let mockLiveMap: LiveMap = { installed: false, port: null, running: true, answering: false, lanIp: "192.168.1.50" };
+const mockRules = [
+  { key: "players_sleeping_percentage", label: "Players who must sleep to skip the night (%)", kind: "number" as const, value: "100", min: 0, max: 100, group: "Day, night & sleep", help: "100 = everyone, 50 = half, 0 = one person is enough." },
+  { key: "advance_time", label: "Day/night cycle", kind: "bool" as const, value: "true", min: null, max: null, group: "Day, night & sleep", help: "" },
+  { key: "random_tick_speed", label: "Tick speed (crops, trees, grass growth)", kind: "number" as const, value: "3", min: 0, max: 100, group: "World", help: "3 is normal." },
+  { key: "mob_griefing", label: "Mob griefing", kind: "bool" as const, value: "true", min: null, max: null, group: "World", help: "" },
+  { key: "keep_inventory", label: "Keep inventory when you die", kind: "bool" as const, value: "false", min: null, max: null, group: "Players", help: "" },
+];
+let mockGameMods: { id: string; name: string; version: string | null; url: string | null }[] = [{ id: "RandyKnapp-EpicLoot", name: "EpicLoot", version: "0.16.2", url: null }];
+let mockRestart: RestartStatus = { active: false, at: null, stage: null, note: null };
+const GB = 1073741824;
+const mockDrives: DrivesReport = {
+  drives: [
+    { name: "sda", model: "WDC WD5000AAKX-75U6AA0", size: 500107862016, ssd: false, transport: "sata", system: true, inUse: true, mounts: ["/", "[SWAP]"], prepared: false, partition: "/dev/sda1",
+      health: { verdict: "good", passed: true, hours: 61000, temperature: 38, reallocated: 0, pending: 0, uncorrectable: 0, cableErrors: 0, lifeLeft: null, notes: ["It has been running for about 7 years in total. Old hard drives can fail without warning, so keep backups on."] } },
+    { name: "sdb", model: "SAMSUNG MZ7LN128HAHQ", size: 128035676160, ssd: true, transport: "sata", system: false, inUse: false, mounts: [], prepared: false, partition: null,
+      health: { verdict: "good", passed: true, hours: 9000, temperature: 30, reallocated: 0, pending: 0, uncorrectable: 0, cableErrors: 0, lifeLeft: 97, notes: [] } },
+  ],
+  note: null, minecraftSize: 5_300_000_000, minecraftOn: "sda", oldCopy: false, moving: null,
 };
 
 const mock: Api = {
@@ -1143,6 +1230,146 @@ const mock: Api = {
     if (mockChunky.dh) mockChunky.dh = { ...mockChunky.dh, wanted: false, running: false };
     return "Stopped. The far-away view it already made stays.";
   },
+  async logSources(id) {
+    await sleep(200);
+    const out: LogSource[] = [{ key: "activity", label: "What the app did (this server)", group: "App" }, { key: "activity-all", label: "What the app did (everything)", group: "App" }];
+    if (id === "minecraft") out.push({ key: "mc-latest", label: "Server log file (latest.log)", group: "Earlier" }, { key: "mc-old:2026-12-10-3.log.gz", label: "Earlier run: 2026-12-10-3", group: "Earlier" }, { key: "mc-crash:crash-2026-12-10_21.42.59-fml.txt", label: "Crash 2026-12-10 21.42.59-fml", group: "Crashes" }, { key: "bg:chunky.log", label: "Chunky / far view (background)", group: "Background" });
+    return out;
+  },
+  async logRead(_id, key) {
+    await sleep(300);
+    if (key.startsWith("activity")) return "2026-12-11T13:40:02+00:00 Memory set to 6 GB for Java (8 GB for the container)  (desktop)\n2026-12-11T13:41:10+00:00 Restarted  (web)\n";
+    return "2026-12-11T13:40:02+00:00 Chunky paused: 1 player online\n2026-12-11T13:52:00+00:00 Chunky carrying on: nobody is online\n";
+  },
+  async mcCrashCheck() {
+    await sleep(500);
+    return {
+      running: true, restarts: 0, startedAt: "2026-12-11T09:30:38Z", crashFile: "crash-2026-12-10_21.42.59-fml.txt", crashTime: 1796938979, crashIsOld: true, crashesToday: 6,
+      findings: [{ kind: "clash", title: "tectonic clashes with another mod", detail: "It says: \"This Tectonic beta doesn't have compat with Terralith, come back later.\". Turn it off (or swap it for another version), then start the server again.", modId: "tectonic", modFile: "tectonic-3.1.0+beta3-neoforge-26.3.jar" }],
+      evidence: ["Exception message: java.lang.IllegalStateException: This Tectonic beta doesn't have compat with Terralith, come back later."],
+    };
+  },
+  async mcMemory() {
+    await sleep(300);
+    return { javaMax: 6 * GB, javaMin: 2 * GB, containerLimit: 8 * GB, containerUsed: 6.6 * GB, heapLive: 5.2 * GB, heapMax: 6 * GB, hostTotal: 11.6 * GB, hostAvailable: 2.8 * GB, maxAllowed: 6 * GB, running: true };
+  },
+  async mcMemorySet(gb) {
+    await sleep(600);
+    return `Java now gets ${gb} GB (the container ${gb + 2} GB). It takes effect after a restart.`;
+  },
+  async mcLag() {
+    await sleep(300);
+    return { online: true, note: null, overall: { name: "Overall", tps: 19.6, mspt: 41.2 }, worlds: [{ name: "Overworld", tps: 19.6, mspt: 40.9 }, { name: "The Nether", tps: 20, mspt: 0.2 }, { name: "The End", tps: 20, mspt: 0.1 }], players: 2 };
+  },
+  async mcLagProfile() {
+    await sleep(2000);
+    return "https://spark.lucko.me/example";
+  },
+  async mcRestartStatus() {
+    await sleep(200);
+    return { ...mockRestart };
+  },
+  async mcRestartCountdown(minutes) {
+    await sleep(400);
+    mockRestart = { active: true, at: Math.floor(Date.now() / 1000) + minutes * 60, stage: "counting", note: null };
+    return minutes ? `Players are warned in chat. It restarts in ${minutes} minutes (sooner if everyone leaves).` : "Saving and restarting now.";
+  },
+  async mcRestartCancel() {
+    await sleep(300);
+    mockRestart = { active: false, at: null, stage: "cancelled", note: null };
+    return "Cancelled. Players are told the restart is off.";
+  },
+  async drivesReport() {
+    await sleep(700);
+    return structuredClone(mockDrives);
+  },
+  async drivePrepare(name) {
+    await sleep(1200);
+    const d = mockDrives.drives.find((x) => x.name === name);
+    if (d) Object.assign(d, { prepared: true, partition: `/dev/${name}1` });
+    return `${name} is ready. Now move Minecraft onto it.`;
+  },
+  async mcMoveTo() {
+    await sleep(600);
+    mockDrives.moving = { stage: "copying", note: "Copying while the server keeps running", active: true };
+    return "Moving… The server keeps running while most of it is copied, then stops for a minute to switch over.";
+  },
+  async openMapWindow(url) {
+    window.open(url, "_blank", "noopener");
+  },
+  async mcBorder() {
+    await sleep(300);
+    return { ...mockBorder, players: [{ name: "Steve", x: 820, z: -340 }] };
+  },
+  async mcBorderSet(_id, x, z, size) {
+    await sleep(400);
+    mockBorder = size <= 0 ? { ...mockBorder, off: true, size: 59999968, centerX: 0, centerZ: 0 } : { ...mockBorder, off: false, size, centerX: x, centerZ: z };
+    return size <= 0 ? "The world border is off." : `The border is now ${size} blocks wide around ${x}, ${z}.`;
+  },
+  async liveMapStatus() {
+    await sleep(300);
+    return { ...mockLiveMap };
+  },
+  async liveMapSetup() {
+    await sleep(900);
+    mockLiveMap = { ...mockLiveMap, port: 8124, running: true, answering: false };
+    return "The live map is set up on port 8124. The server is restarting to load it; the map appears in a minute or two.";
+  },
+  async liveMapRender(_id, what) {
+    await sleep(400);
+    return what === "cancel" ? "Stopped drawing." : "Drawing… refresh the map in a few minutes.";
+  },
+  async gameRules() {
+    await sleep(400);
+    return { available: true, note: null, rules: mockRules.map((r) => ({ ...r })) };
+  },
+  async gameRuleSet(_id, key, value) {
+    await sleep(300);
+    const r = mockRules.find((x) => x.key === key);
+    if (r) r.value = value;
+    return `${r?.label ?? key} is now ${value === "true" ? "on" : value === "false" ? "off" : value}. It works straight away.`;
+  },
+  async gameModsList(id) {
+    await sleep(300);
+    const workshop = id === "dst" || id === "zomboid";
+    return {
+      source: id === "valheim" ? "thunderstore" : workshop ? "workshop" : "contentdb",
+      browseUrl: id === "valheim" ? "https://thunderstore.io/c/valheim/" : workshop ? "https://steamcommunity.com/app/322330/workshop/" : "https://content.luanti.org/packages/?type=mod",
+      pasteHint: id === "valheim" ? "Paste a Thunderstore link" : workshop ? "Paste a Steam Workshop link" : "Search below, or paste a ContentDB link",
+      canSearch: id === "luanti",
+      mods: [...mockGameMods],
+      notes: ["Mock data: this is the browser preview."],
+    };
+  },
+  async gameModsSearch(_id, query) {
+    await sleep(400);
+    return [{ reference: "TenPlus1/mobs", title: `Mobs Redo (${query || "popular"})`, description: "Adds lots of animals and monsters.", author: "TenPlus1", icon: null, downloads: 120000 }];
+  },
+  async gameModsAdd(_id, reference) {
+    await sleep(800);
+    mockGameMods.push({ id: reference.replace(/\W+/g, "-"), name: reference, version: null, url: null });
+    return `Installed ${reference}. Restart the server to load it.`;
+  },
+  async gameModsRemove(_id, item) {
+    await sleep(400);
+    mockGameMods = mockGameMods.filter((m) => m.id !== item);
+    return `Removed ${item}.`;
+  },
+  async serviceHealth(id) {
+    await sleep(400);
+    const cpu = 5 + Math.random() * (id === "minecraft" ? 60 : 15);
+    return {
+      containers: [{ name: id, state: "running", health: id === "jellyfin" ? "healthy" : null, restarts: 0, oomKilled: false, exitCode: 0, startedAt: "2026-12-11T09:30:38Z", cpu, memUsed: (id === "minecraft" ? 6.6 : 0.4) * GB, memLimit: (id === "minecraft" ? 8 : 0) * GB }],
+      cores: 4, hostTotal: 11.6 * GB, hostAvailable: 2.8 * GB, errorsLastHour: 2, warningsLastHour: 5,
+      recentErrors: ["[11Dec2026 13:07:47] [Worker-Main-1/ERROR]: Detected unsafe terrain read during worldgen"],
+      verdict: "good", notes: [],
+    };
+  },
+  async mcMoveCleanup() {
+    await sleep(600);
+    mockDrives.oldCopy = false;
+    return "Deleted the old copy. That space is free again.";
+  },
   async gamewatchGet() {
     await sleep(300);
     return { config: { ...mockWatch }, hasPhone: true, hasDiscord: false };
@@ -1225,8 +1452,10 @@ const mock: Api = {
       });
     }, 6000);
   },
-  async mcInfo() {
-    return { loader: "neoforge", gameVersion: "1.21.1", neoforge: "21.1.228" };
+  async mcInfo(server) {
+    if (server === "paper") return { loader: "paper", gameVersion: "1.21.4", neoforge: null, folder: "plugins" };
+    if (server === "fabric") return { loader: "fabric", gameVersion: "1.21.4", neoforge: null, folder: "mods" };
+    return { loader: "neoforge", gameVersion: "1.21.1", neoforge: "21.1.228", folder: "mods" };
   },
   async saveFile(fileName, bytes) {
     downloadBlob(fileName, bytes);
@@ -1240,22 +1469,22 @@ const mock: Api = {
     await sleep(400);
     return mockMods.map((m) => ({ ...m })).sort((a, b) => a.file.toLowerCase().localeCompare(b.file.toLowerCase()));
   },
-  async mcSetEnabled(file, enabled) {
+  async mcSetEnabled(_server, file, enabled) {
     await sleep(300);
     const m = mockMods.find((x) => x.file === file);
     if (!m) throw `${file} wasn't found.`;
     m.enabled = enabled;
   },
-  async mcRemoveMod(file) {
+  async mcRemoveMod(_server, file) {
     await sleep(300);
     mockMods = mockMods.filter((x) => x.file !== file);
   },
-  async mcInstallUrl(_url, file) {
+  async mcInstallUrl(_server, _url, file) {
     await sleep(1200);
     mockMods = mockMods.filter((x) => x.file !== file);
     mockMods.push({ file, enabled: true, size: 2_000_000, sha1: "new-" + file });
   },
-  async mcUploadMod(file) {
+  async mcUploadMod(_server, file) {
     await sleep(800);
     if (!file.name.endsWith(".jar")) throw `${file.name} isn't a valid .jar file.`;
     mockMods.push({ file: file.name, enabled: true, size: file.size, sha1: "up-" + file.name });
@@ -1402,9 +1631,12 @@ const web: Api = {
     webXhr?.abort();
   },
   async setWindowTitle(title) { document.title = title; },
+  async openMapWindow(url) {
+    window.open(url, "_blank", "noopener");
+  },
   async appRestart() {},
-  mcUploadMod: async (file) => {
-    await webCall("/api/upload/mc_upload_mod", file, { "Content-Type": "application/java-archive", "x-filename": file.name });
+  mcUploadMod: async (server, file) => {
+    await webCall("/api/upload/mc_upload_mod", file, { "Content-Type": "application/java-archive", "x-filename": file.name, "x-server": server });
   },
   async openUrl(url) {
     window.open(url, "_blank", "noopener");

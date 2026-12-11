@@ -63,6 +63,17 @@ pub async fn versions_info(id: String) -> Result<VersionInfo, String> {
 /// Switch to `version` (use the `latest` value from versions_info to update).
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn versions_switch(id: String, version: String) -> Result<String, String> {
+    // For the activity log (Logs tab → What the app did).
+    let log_svc = id.clone();
+    let log_note = format!("Switched to version {version}");
+    let r = versions_switch_inner(id, version).await;
+    if r.is_ok() {
+        crate::activity::log(&log_svc, &log_note).await;
+    }
+    r
+}
+
+async fn versions_switch_inner(id: String, version: String) -> Result<String, String> {
     stack_containers(&id).await?;
     if id == "rust" {
         service_action(id, "restart".into()).await?;

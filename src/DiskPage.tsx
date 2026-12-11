@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, cached, errorText, remember } from "./api";
 import { bytes } from "./format";
+import { DrivesCard } from "./DrivesCard";
 import type { DiskReport } from "./types";
 
 /** Disk page: what uses space on the server, and safe clean-ups. */
@@ -81,6 +82,8 @@ export function DiskPage() {
         <div className="meter big"><div className="meter-fill" style={{ width: `${pct}%`, background: pct > 85 ? "var(--danger)" : undefined }} /></div>
         <button className="btn ghost small" onClick={load} disabled={!!busy || loading}>{loading ? <><span className="spinner" /> Updating…</> : "Measure again"}</button>
       </section>
+
+      <DrivesCard />
 
       <section className="nightly page-card">
         <div className="nightly-head"><strong>Docker images</strong> <span className="subtle">{bytes(r.imagesTotal)}</span></div>

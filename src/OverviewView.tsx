@@ -3,6 +3,8 @@ import { Archive, ChevronRight, Clapperboard, ExternalLink, Globe, Play, Plug, P
 import { bytes, pct } from "./format";
 import { busyLabel, STATE_LABEL } from "./ServiceCard";
 import { JoinBox } from "./JoinBox";
+import { McHealth } from "./McHealth";
+import { ServiceHealthCard } from "./ServiceHealthCard";
 import type { PanelTab } from "./ServicePanel";
 import type { Action, Job, Service } from "./types";
 
@@ -31,7 +33,7 @@ export function OverviewView({ service: s, busy, usage, hasPlayers, hasMods, onA
   }, [confirmStop]);
 
   const off = !!busy;
-  const modsLabel = s.id === "rust" ? "Plugins" : "Mods";
+  const modsLabel = s.id === "rust" || s.id === "paper" ? "Plugins" : "Mods";
   const shortcuts: { tab: PanelTab; icon: ReactNode; title: string; text: string }[] = [
     ...(hasPlayers ? [{ tab: "players" as PanelTab, icon: <Users size={18} />, title: "Players", text: "Who's online, bans, chat" }] : []),
     ...(s.id === "jellyfin" ? [{ tab: "media" as PanelTab, icon: <Clapperboard size={18} />, title: "Add films & shows", text: "Drop videos in, named for you" }] : []),
@@ -82,6 +84,11 @@ export function OverviewView({ service: s, busy, usage, hasPlayers, hasMods, onA
       </div>
 
       <JoinBox service={s} />
+
+      <div className="mc-health">
+        <ServiceHealthCard id={s.id} onTab={onTab} />
+      </div>
+      {s.id === "minecraft" && <McHealth running={s.state === "running"} />}
 
       <div className="ov-shortcuts">
         {shortcuts.map((c) => (

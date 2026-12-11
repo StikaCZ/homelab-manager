@@ -1397,3 +1397,86 @@ html.cursor-out :is(.cursor-dot, .cursor-ring) { opacity: 0; }
 .world-buttons { display: flex; gap: 6px; flex: none; }
 .world-buttons .btn { display: inline-flex; align-items: center; gap: 5px; }
 .maint-heading svg { vertical-align: -2px; margin-right: 5px; }
+
+/* Minecraft health (Overview tab) and drives (Disk page) */
+.mc-health { display: grid; gap: 14px; margin: 16px 0; }
+.health-box { background: var(--panel-2, var(--panel)); border: 1px solid var(--border, transparent); border-radius: var(--radius); padding: 14px 16px; }
+.health-box .maint-heading { margin-bottom: 8px; }
+.health-box .meter { margin: 6px 0 8px; }
+.health-verdict { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+.health-verdict.ok svg { color: var(--play); }
+.health-verdict.bad svg, .health-verdict.bad .tps { color: var(--danger); }
+.health-verdict.watch .tps { color: var(--warn); }
+.health-verdict.ok .tps { color: var(--play); }
+.health-verdict .tps { font-size: 22px; }
+.findings { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 8px; }
+.finding { display: grid; gap: 4px; justify-items: start; padding: 10px 12px; border-radius: 8px; background: var(--bad-bg, rgba(229, 83, 75, 0.1)); border: 1px solid var(--bad-border, transparent); }
+.finding strong { color: var(--text-strong); }
+.finding.missing, .finding.other { background: rgba(212, 167, 44, 0.1); border-color: rgba(212, 167, 44, 0.35); }
+.evidence { white-space: pre-wrap; word-break: break-word; font-size: 11px; max-height: 180px; overflow: auto; background: var(--bg); padding: 8px; border-radius: 6px; }
+.mem-slider { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+.mem-slider label { display: flex; align-items: center; gap: 10px; }
+.mem-slider input[type="range"] { width: 200px; }
+.drive-row { display: grid; gap: 6px; padding: 12px 0; border-top: 1px solid var(--border, rgba(255, 255, 255, 0.08)); }
+.drive-row:first-child { border-top: 0; }
+.drive-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.drive-title strong { color: var(--text-strong); }
+.badge { font-size: 11px; padding: 2px 8px; border-radius: 10px; border: 1px solid var(--border-strong, var(--muted)); }
+.badge.good { color: var(--ok-text); border-color: var(--ok-border); background: var(--ok-bg); }
+.badge.watch { color: var(--warn-text); border-color: rgba(212, 167, 44, 0.45); }
+.badge.bad { color: var(--bad-text); border-color: var(--bad-border); background: var(--bad-bg); }
+.drive-notes { margin: 0; padding-left: 18px; }
+.logs-source { max-width: 280px; }
+.health-graphs { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin: 8px 0; }
+.health-graphs > div { display: grid; gap: 4px; }
+.spark { width: 100%; height: 36px; display: block; }
+.spark.empty { height: 36px; display: flex; align-items: center; }
+.spark-line { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.spark-fill { fill: var(--accent); opacity: 0.12; }
+.lag-ok { color: var(--play); }
+.lag-watch { color: var(--warn); }
+.lag-bad { color: var(--danger); }
+
+/* World tab: grouped settings, sliders, game rules */
+.settings-group { margin: 6px 0 14px; }
+.settings-group > summary { display: flex; align-items: baseline; gap: 10px; cursor: pointer; list-style: none; }
+.settings-group > summary::-webkit-details-marker { display: none; }
+.settings-group > summary .maint-heading { margin: 0 0 10px; }
+.settings-group > summary .maint-heading::before { content: "▸ "; opacity: 0.6; }
+.settings-group[open] > summary .maint-heading::before { content: "▾ "; }
+.setting-slider { display: flex; align-items: center; gap: 8px; }
+.setting-slider input[type="range"] { flex: 1; min-width: 0; }
+.setting-slider .search { width: 84px !important; flex: none; }
+.setting.changed .setting-label { color: var(--accent); }
+.setting-label .chip.small { margin-left: 6px; font-size: 10px; padding: 1px 6px; }
+.setting-label .spinner { margin-left: 6px; }
+
+/* Live Minecraft map (Map tab) */
+.live-map { display: grid; gap: 10px; }
+.live-map-frame { width: 100%; height: min(70vh, 720px); border: 1px solid var(--border, rgba(255, 255, 255, 0.1)); border-radius: var(--radius); background: #000; }
+.live-map-setup { grid-auto-flow: row; height: auto; gap: 10px; text-align: center; padding: 28px; justify-items: center; }
+.live-map-setup .small { max-width: 460px; }
+.map-switch { display: flex; gap: 8px; margin-bottom: 10px; }
+
+/* World border editor */
+.border-editor { display: grid; grid-template-columns: minmax(260px, 420px) 1fr; gap: 18px; align-items: start; }
+@media (max-width: 760px) { .border-editor { grid-template-columns: 1fr; } }
+.border-map { width: 100%; aspect-ratio: 1; background: var(--bg); border: 1px solid var(--border, rgba(255, 255, 255, 0.1)); border-radius: var(--radius); touch-action: none; user-select: none; }
+.bgrid-line { fill: none; stroke: var(--border, rgba(255, 255, 255, 0.06)); stroke-width: 0.5; }
+.b-origin { stroke: var(--muted); stroke-width: 1.5; }
+.b-label { fill: var(--muted); font-size: 10px; }
+.b-chunky { fill: rgba(102, 192, 244, 0.06); stroke: var(--accent); stroke-dasharray: 4 3; stroke-width: 1; }
+.b-current { fill: none; stroke: var(--muted); stroke-dasharray: 2 3; stroke-width: 1; }
+.b-new { fill: rgba(224, 168, 59, 0.12); stroke: var(--warn); stroke-width: 2; cursor: move; }
+.b-handle { fill: var(--warn); cursor: nwse-resize; }
+.b-player { fill: var(--play); stroke: #000; stroke-width: 1; }
+.border-side { display: grid; gap: 10px; }
+.border-inputs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.border-inputs label { display: grid; gap: 4px; font-size: 12px; }
+.btn.active { border-color: var(--accent); color: var(--accent); }
+
+/* Players: grouped admin tools and the Manage panel */
+.tool-group { display: grid; gap: 4px; margin: 6px 0; }
+.tool-group-name { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.mod-row:has(.manage-panel) { flex-wrap: wrap; }
+.manage-panel { flex-basis: 100%; display: grid; gap: 4px; padding: 10px 12px; margin-top: 6px; border-radius: 8px; background: var(--panel-2, rgba(255, 255, 255, 0.03)); }

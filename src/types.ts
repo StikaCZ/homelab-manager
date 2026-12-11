@@ -65,8 +65,10 @@ export interface McMod {
 export interface McInfo {
   loader: string;
   gameVersion: string;
-  /** "26.3.0.119" (null if it couldn't be read). */
+  /** "26.3.0.119" (null if it couldn't be read, or not a NeoForge server). */
   neoforge: string | null;
+  /** "mods", or "plugins" on Paper servers. */
+  folder: "mods" | "plugins";
 }
 
 /** Mods put aside when Minecraft was upgraded. */
@@ -270,6 +272,8 @@ export interface GameField {
   min: number | null;
   max: number | null;
   help: string;
+  /** Heading it's shown under ("Basics", "Performance"…). */
+  group?: string;
 }
 
 export interface GameWorld {
@@ -284,6 +288,29 @@ export interface GameSettings {
   worlds: GameWorld[];
   newWorldOptions: ("size" | "difficulty" | "rustsize")[];
   running: boolean;
+  /** Worlds can be listed, loaded and made here (default: yes). */
+  hasWorlds?: boolean;
+  /** Minecraft: live game rules. */
+  gameRules?: boolean;
+  /** Saving applies by itself (the server is recreated). */
+  appliesLive?: boolean;
+}
+
+/** Minecraft game rules: changed live over RCON. */
+export interface GameRule {
+  key: string;
+  label: string;
+  kind: "bool" | "number";
+  value: string;
+  min: number | null;
+  max: number | null;
+  group: string;
+  help: string;
+}
+export interface GameRules {
+  available: boolean;
+  note: string | null;
+  rules: GameRule[];
 }
 
 export interface NewWorld {
@@ -573,4 +600,173 @@ export interface ChunkyStart {
   center: "spawn" | "custom";
   x?: number;
   z?: number;
+}
+
+/** Minecraft health (Overview tab): why it crashed, memory, lag, restart countdown. */
+export interface CrashFinding {
+  kind: "memory" | "mod" | "missing" | "clash" | "other";
+  title: string;
+  detail: string;
+  modId: string | null;
+  modFile: string | null;
+}
+export interface CrashCheck {
+  running: boolean;
+  restarts: number;
+  startedAt: string | null;
+  crashFile: string | null;
+  crashTime: number | null;
+  crashIsOld: boolean;
+  crashesToday: number;
+  findings: CrashFinding[];
+  evidence: string[];
+}
+export interface McMemory {
+  javaMax: number;
+  javaMin: number;
+  containerLimit: number;
+  containerUsed: number;
+  heapLive: number | null;
+  heapMax: number | null;
+  hostTotal: number;
+  hostAvailable: number;
+  maxAllowed: number;
+  running: boolean;
+}
+export interface WorldTps {
+  name: string;
+  tps: number;
+  mspt: number;
+}
+export interface McLag {
+  online: boolean;
+  note: string | null;
+  overall: WorldTps | null;
+  worlds: WorldTps[];
+  players: number;
+}
+export interface RestartStatus {
+  active: boolean;
+  at: number | null;
+  stage: "counting" | "saving" | "restarting" | "done" | "cancelled" | "failed" | null;
+  note: string | null;
+}
+
+/** Disk page: drive health and moving Minecraft to another disk. */
+export interface DriveHealth {
+  verdict: "good" | "watch" | "bad";
+  passed: boolean | null;
+  hours: number | null;
+  temperature: number | null;
+  reallocated: number | null;
+  pending: number | null;
+  uncorrectable: number | null;
+  cableErrors: number | null;
+  lifeLeft: number | null;
+  notes: string[];
+}
+export interface Drive {
+  name: string;
+  model: string;
+  size: number;
+  ssd: boolean;
+  transport: string;
+  system: boolean;
+  inUse: boolean;
+  mounts: string[];
+  prepared: boolean;
+  partition: string | null;
+  health: DriveHealth | null;
+}
+export interface MoveStatus {
+  stage: "copying" | "stopping" | "switching" | "starting" | "done" | "failed";
+  note: string | null;
+  active: boolean;
+}
+export interface DrivesReport {
+  drives: Drive[];
+  note: string | null;
+  minecraftSize: number;
+  minecraftOn: string | null;
+  oldCopy: boolean;
+  moving: MoveStatus | null;
+}
+
+/** Logs tab: other things to read besides the live output. */
+export interface LogSource {
+  key: string;
+  label: string;
+  group: "App" | "Earlier" | "Crashes" | "Background";
+}
+
+/** Any server's health (Overview tab): CPU, memory, restarts, recent errors. */
+export interface ContainerHealth {
+  name: string;
+  state: string;
+  health: string | null;
+  restarts: number;
+  oomKilled: boolean;
+  exitCode: number;
+  startedAt: string | null;
+  /** Percent of the whole server. */
+  cpu: number | null;
+  memUsed: number | null;
+  memLimit: number;
+}
+export interface ServiceHealth {
+  containers: ContainerHealth[];
+  cores: number;
+  hostTotal: number;
+  hostAvailable: number;
+  errorsLastHour: number;
+  warningsLastHour: number;
+  recentErrors: string[];
+  verdict: "good" | "watch" | "bad";
+  notes: string[];
+}
+
+/** Mods tab for other games (Valheim, Don't Starve Together, Project Zomboid, Luanti). */
+export interface GameMod {
+  id: string;
+  name: string;
+  version: string | null;
+  url: string | null;
+}
+export interface GameMods {
+  source: "thunderstore" | "workshop" | "contentdb";
+  browseUrl: string;
+  pasteHint: string;
+  canSearch: boolean;
+  mods: GameMod[];
+  notes: string[];
+}
+export interface GameModHit {
+  reference: string;
+  title: string;
+  description: string;
+  author: string;
+  icon: string | null;
+  downloads: number | null;
+}
+
+/** Live Minecraft map (squaremap), shown in the Map tab. */
+export interface LiveMap {
+  installed: boolean;
+  port: number | null;
+  running: boolean;
+  answering: boolean;
+  lanIp: string;
+}
+
+/** Minecraft world border (World tab). */
+export interface WorldBorder {
+  available: boolean;
+  note: string | null;
+  centerX: number;
+  centerZ: number;
+  size: number;
+  off: boolean;
+  players: { name: string; x: number; z: number }[];
+  /** Chunky's area: [x, z, radius, shape]. */
+  chunky: [number, number, number, string] | null;
 }

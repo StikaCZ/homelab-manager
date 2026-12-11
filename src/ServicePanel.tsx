@@ -7,6 +7,7 @@ import { MapView } from "./MapView";
 import { JellyfinView } from "./JellyfinView";
 import { LogsView } from "./LogsView";
 import { ModsView } from "./ModsView";
+import { GameModsView } from "./GameModsView";
 import { OverviewView } from "./OverviewView";
 import { PlayersView } from "./PlayersView";
 import { RustPluginsView } from "./RustPluginsView";
@@ -20,10 +21,17 @@ export type PanelTab = "overview" | "players" | "settings" | "customise" | "medi
 /** Games with a Map tab. */
 const HAS_MAP = new Set(["minecraft", "paper", "modpack", "rust", "terraria"]);
 
-/** Services with a mod manager. */
-export const HAS_MODS = new Set(["minecraft", "terraria", "rust"]);
+/** Services with a mod manager (plus any Minecraft server from the catalog, see hasMods). */
+export const HAS_MODS = new Set(["minecraft", "terraria", "rust", "paper", "fabric", "forge", "modpack", "vanilla", "valheim", "dst", "zomboid", "luanti"]);
+/** Games whose mods come from Thunderstore, Steam Workshop or ContentDB (GameModsView). */
+const GAME_MODS = new Set(["valheim", "dst", "zomboid", "luanti"]);
+/** Minecraft servers made with the itzg image (catalog or adopted) get the mod manager too. */
+export const hasModsFor = (s: Service) => HAS_MODS.has(s.id) || s.image.includes("itzg/minecraft-server");
 /** Game servers with player monitoring. */
 export const HAS_PLAYERS = new Set(["minecraft", "terraria", "rust"]);
+/** Servers with a World/Settings tab: the player games, more games, and any itzg Minecraft server. */
+const HAS_SETTINGS = new Set(["minecraft", "terraria", "rust", "valheim", "palworld", "zomboid", "factorio"]);
+const hasSettingsFor = (s: Service) => HAS_SETTINGS.has(s.id) || s.image.includes("itzg/minecraft-server");
 
 interface Props {
   service: Service;
@@ -44,12 +52,13 @@ interface Props {
 /** Everything about one server, in tabs: Overview · Players · Mods · Logs · Versions & backups. */
 export function ServicePanel(p: Props) {
   const { service, tab, busy, onTab, onClose } = p;
-  const hasMods = HAS_MODS.has(service.id);
+  const hasMods = hasModsFor(service);
   const hasPlayers = HAS_PLAYERS.has(service.id);
+  const hasSettings = hasSettingsFor(service);
   const isJellyfin = service.id === "jellyfin";
-  const hasMap = HAS_MAP.has(service.id);
+  const hasMap = HAS_MAP.has(service.id) || service.image.includes("itzg/minecraft-server");
   const current: PanelTab =
-    (tab === "mods" && !hasMods) || ((tab === "players" || tab === "settings") && !hasPlayers) || ((tab === "customise" || tab === "media") && !isJellyfin) || (tab === "map" && !hasMap) ? "overview" : tab;
+    (tab === "mods" && !hasMods) || (tab === "players" && !hasPlayers) || (tab === "settings" && !hasSettings) || ((tab === "customise" || tab === "media") && !isJellyfin) || (tab === "map" && !hasMap) ? "overview" : tab;
   const art = ART[service.id] ?? DEFAULT_ART;
 
   // Esc closes, unless a child (e.g. the log search) already handled it.
@@ -79,9 +88,9 @@ export function ServicePanel(p: Props) {
           {hasPlayers && <TabButton active={current === "players"} onClick={() => onTab("players")}><Users size={14} /> Players</TabButton>}
           {isJellyfin && <TabButton active={current === "media"} onClick={() => onTab("media")}><Clapperboard size={14} /> Add films &amp; shows</TabButton>}
           {isJellyfin && <TabButton active={current === "customise"} onClick={() => onTab("customise")}><Sparkles size={14} /> Customise</TabButton>}
-          {hasPlayers && <TabButton active={current === "settings"} onClick={() => onTab("settings")}><Globe size={14} /> World</TabButton>}
+          {hasSettings && <TabButton active={current === "settings"} onClick={() => onTab("settings")}><Globe size={14} /> {hasPlayers ? "World" : "Settings"}</TabButton>}
           {hasMap && <TabButton active={current === "map"} onClick={() => onTab("map")}><MapIcon size={14} /> Map</TabButton>}
-          {hasMods && <TabButton active={current === "mods"} onClick={() => onTab("mods")}>{service.id === "rust" ? <><Plug size={14} /> Plugins</> : <><Puzzle size={14} /> Mods</>}</TabButton>}
+          {hasMods && <TabButton active={current === "mods"} onClick={() => onTab("mods")}>{service.id === "rust" || service.id === "paper" ? <><Plug size={14} /> Plugins</> : <><Puzzle size={14} /> Mods</>}</TabButton>}
           <TabButton active={current === "logs"} onClick={() => onTab("logs")}><ScrollText size={14} /> Logs</TabButton>
           <TabButton active={current === "maintenance"} onClick={() => onTab("maintenance")}>
             <Archive size={14} /> Backups &amp; updates {working ? <span className="spinner" /> : null}
@@ -105,6 +114,8 @@ export function ServicePanel(p: Props) {
         ) : current === "mods" ? (
           service.id === "rust" ? (
             <RustPluginsView service={service} onOpenUrl={(u) => api.openUrl(u)} />
+          ) : GAME_MODS.has(service.id) ? (
+            <GameModsView service={service} onRestart={p.onRestart} restarting={busy === "restart"} />
           ) : service.id === "terraria" ? (
             <TmodView service={service} onRestart={p.onRestart} restarting={busy === "restart"} onOpenUrl={(u) => api.openUrl(u)} />
           ) : (

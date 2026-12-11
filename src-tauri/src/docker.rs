@@ -111,6 +111,17 @@ pub async fn list_services() -> Result<Vec<Service>, String> {
 
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn service_action(id: String, action: String) -> Result<(), String> {
+    // For the activity log (Logs tab → What the app did).
+    let log_svc = id.clone();
+    let log_note = match action.as_str() { "start" => "Started", "stop" => "Stopped", "restart" => "Restarted", _ => "Changed" }.to_string();
+    let r = service_action_inner(id, action).await;
+    if r.is_ok() {
+        crate::activity::log(&log_svc, &log_note).await;
+    }
+    r
+}
+
+async fn service_action_inner(id: String, action: String) -> Result<(), String> {
     if !is_valid_id(&id) {
         return Err(format!("'{id}' isn't a valid service name."));
     }

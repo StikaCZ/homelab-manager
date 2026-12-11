@@ -63,6 +63,9 @@ export const CATEGORIES: [string, string][] = [
   ["library", "Libraries"],
 ];
 
+/** What a Paper server can run. */
+const PLUGIN_LOADERS = ["paper", "purpur", "spigot", "bukkit"];
+
 export type Sort = "relevance" | "downloads" | "follows" | "newest" | "updated";
 export const PAGE = 50;
 
@@ -73,12 +76,16 @@ export function search(
   gameVersion: string,
   opts: { category?: string; sort?: Sort; offset?: number } = {},
 ): Promise<{ hits: Hit[]; total_hits: number }> {
-  const facets: string[][] = [
-    [`categories:${loader}`],
-    [`versions:${gameVersion}`],
-    ["project_type:mod"],
-    ["server_side:required", "server_side:optional"], // skip client-only mods
-  ];
+  // Paper servers use plugins (which also come as Spigot/Bukkit/Purpur builds); the rest use mods.
+  const plugins = loader === "paper";
+  const facets: string[][] = plugins
+    ? [PLUGIN_LOADERS.map((l) => `categories:${l}`), [`versions:${gameVersion}`], ["project_type:plugin"]]
+    : [
+        [`categories:${loader}`],
+        [`versions:${gameVersion}`],
+        ["project_type:mod"],
+        ["server_side:required", "server_side:optional"], // skip client-only mods
+      ];
   if (opts.category) facets.push([`categories:${opts.category}`]);
   const index = opts.sort ?? (query ? "relevance" : "downloads");
   const q = new URLSearchParams({ query, limit: String(PAGE), offset: String(opts.offset ?? 0), index, facets: JSON.stringify(facets) });
@@ -87,7 +94,8 @@ export function search(
 
 /** Newest version of a project that fits the server, or null. */
 export async function latestVersion(projectId: string, loader: string, gameVersion: string): Promise<Version | null> {
-  const q = new URLSearchParams({ loaders: JSON.stringify([loader]), game_versions: JSON.stringify([gameVersion]) });
+  const loaders = loader === "paper" ? PLUGIN_LOADERS : [loader];
+  const q = new URLSearchParams({ loaders: JSON.stringify(loaders), game_versions: JSON.stringify([gameVersion]) });
   const versions = await get<Version[]>(`/project/${encodeURIComponent(projectId)}/version?${q}`);
   return versions[0] ?? null;
 }

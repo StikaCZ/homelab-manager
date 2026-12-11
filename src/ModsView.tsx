@@ -14,11 +14,28 @@ interface Props {
 
 interface Meta {
   projectId: string;
+  slug: string;
   title: string;
   icon: string | null;
+  /** Projects this installed version says it doesn't work with. */
+  incompatible: string[];
 }
 
-/** Minecraft mod manager: installed mods + Modrinth search + .jar upload. */
+/** Pairs that broke a real server, though Modrinth doesn't list them. By slug. */
+const KNOWN_CLASHES: { a: string; b: string; why: string; version?: RegExp }[] = [
+  { a: "justenoughbreeding", b: "naturalist", why: "they crash the server together when it starts" },
+  { a: "tectonic", b: "terralith", version: /beta|alpha/i, why: "Tectonic betas don't work with Terralith (use a normal Tectonic release)" },
+];
+
+/** A warning before installing something that may break the server. */
+interface Clash {
+  hit: modrinth.Hit;
+  reasons: string[];
+}
+
+const LOADER_NAME: Record<string, string> = { neoforge: "NeoForge", forge: "Forge", fabric: "Fabric", quilt: "Quilt", paper: "Paper", vanilla: "Vanilla" };
+
+/** Mod manager for any Minecraft server (mods, or plugins on Paper): installed + Modrinth search + .jar upload. */
 export function ModsView({ service, onRestart, restarting }: Props) {
   const [info, setInfo] = useState<McInfo | null>(null);
   const [mods, setMods] = useState<McMod[] | null>(null);
@@ -38,16 +55,17 @@ export function ModsView({ service, onRestart, restarting }: Props) {
   const [searchError, setSearchError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [pack, setPack] = useState<Modpack | null>(null);
+  const [clash, setClash] = useState<Clash | null>(null);
   const [packName, setPackName] = useState(() => localStorage.getItem("hm-modpack-name") ?? "");
   const wasRestarting = useRef(restarting);
 
   async function load() {
     try {
-      const list = await api.mcListMods();
+      const list = await api.mcListMods(service.id);
       setMods(list);
       setError(null);
       identify(list);
-      api.mcOldMods().then(setOldMods).catch(() => setOldMods([]));
+      api.mcOldMods(service.id).then(setOldMods).catch(() => setOldMods([]));
     } catch (e) {
       setError(errorText(e));
     }
@@ -63,7 +81,7 @@ export function ModsView({ service, onRestart, restarting }: Props) {
       const next: Record<string, Meta> = {};
       for (const [sha1, v] of Object.entries(found)) {
         const p = byId[v.project_id];
-        if (p) next[sha1] = { projectId: p.id, title: p.title, icon: p.icon_url };
+        if (p) next[sha1] = { projectId: p.id, slug: p.slug, title: p.title, icon: p.icon_url, incompatible: v.dependencies.filter((d) => d.dependency_type === "incompatible" && d.project_id).map((d) => d.project_id!) };
       }
       setMeta(next);
     } catch {
@@ -72,7 +90,7 @@ export function ModsView({ service, onRestart, restarting }: Props) {
   }
 
   useEffect(() => {
-    api.mcInfo().then(setInfo);
+    api.mcInfo(service.id).then(setInfo).catch((e) => setError(errorText(e)));
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -184,12 +202,47 @@ export function ModsView({ service, onRestart, restarting }: Props) {
   }
 
   const toggle = (m: McMod) =>
-    job(m.file, m.enabled ? "Disabling…" : "Enabling…", () => api.mcSetEnabled(m.file, !m.enabled));
+    job(m.file, m.enabled ? "Disabling…" : "Enabling…", () => api.mcSetEnabled(service.id, m.file, !m.enabled));
 
-  const remove = (m: McMod) => job(m.file, "Removing…", () => api.mcRemoveMod(m.file));
+  const remove = (m: McMod) => job(m.file, "Removing…", () => api.mcRemoveMod(service.id, m.file));
+
+  /** Reasons a mod may not get on with what's installed (empty = looks fine). */
+  async function clashesWith(hit: modrinth.Hit): Promise<string[]> {
+    if (!info) return [];
+    const v = await modrinth.latestVersion(hit.project_id, info.loader, info.gameVersion);
+    if (!v) return [];
+    const on = (mods ?? []).filter((m) => m.enabled && meta[m.sha1]);
+    const reasons: string[] = [];
+    for (const m of on) {
+      const x = meta[m.sha1];
+      if (x.projectId === hit.project_id) continue;
+      if (v.dependencies.some((d) => d.dependency_type === "incompatible" && d.project_id === x.projectId)) reasons.push(`${hit.title} says it doesn't work with ${x.title}.`);
+      else if (x.incompatible.includes(hit.project_id)) reasons.push(`${x.title} says it doesn't work with ${hit.title}.`);
+      for (const k of KNOWN_CLASHES) {
+        const pair = (k.a === hit.slug && k.b === x.slug) || (k.b === hit.slug && k.a === x.slug);
+        const newIsA = k.a === hit.slug;
+        const versionOk = !k.version || (newIsA ? k.version.test(v.version_number) : k.version.test(m.file));
+        if (pair && versionOk) reasons.push(`${hit.title} and ${x.title}: ${k.why}.`);
+      }
+    }
+    return [...new Set(reasons)];
+  }
+
+  /** Checks for clashes first; `anyway` installs after the warning. */
+  async function install(hit: modrinth.Hit, anyway = false) {
+    setClash(null);
+    if (!anyway) {
+      const reasons = await clashesWith(hit).catch(() => []);
+      if (reasons.length) {
+        setClash({ hit, reasons });
+        return;
+      }
+    }
+    return installNow(hit);
+  }
 
   /** Install a project's newest compatible version, plus required dependencies that aren't there yet. */
-  const install = (hit: modrinth.Hit) =>
+  const installNow = (hit: modrinth.Hit) =>
     job(hit.project_id, "Installing…", async () => {
       if (!info) return;
       const done: string[] = [];
@@ -203,8 +256,8 @@ export function ModsView({ service, onRestart, restarting }: Props) {
         if (!f) throw `No downloadable file for ${hit.title}.`;
         const old = installedByProject[projectId];
         if (!old || old.file !== f.filename) {
-          await api.mcInstallUrl(f.url, f.filename, f.hashes.sha512);
-          if (old && old.file !== f.filename) await api.mcRemoveMod(old.file); // replaced an older version
+          await api.mcInstallUrl(service.id, f.url, f.filename, f.hashes.sha512);
+          if (old && old.file !== f.filename) await api.mcRemoveMod(service.id, old.file); // replaced an older version
           done.push(f.filename);
         }
         for (const d of v.dependencies) {
@@ -239,13 +292,13 @@ export function ModsView({ service, onRestart, restarting }: Props) {
           missing.push(p.title);
           continue;
         }
-        await api.mcInstallUrl(f.url, f.filename, f.hashes.sha512);
+        await api.mcInstallUrl(service.id, f.url, f.filename, f.hashes.sha512);
         ok.push(p.title);
         for (const d of v.dependencies) {
           if (d.dependency_type !== "required" || !d.project_id || installedByProject[d.project_id] || ids.includes(d.project_id)) continue;
           const dv = await modrinth.latestVersion(d.project_id, info.loader, info.gameVersion);
           const df = dv ? modrinth.primaryFile(dv) : undefined;
-          if (df) await api.mcInstallUrl(df.url, df.filename, df.hashes.sha512);
+          if (df) await api.mcInstallUrl(service.id, df.url, df.filename, df.hashes.sha512);
         }
       }
       const unknown = group.mods.length - Object.keys(found).length;
@@ -257,19 +310,36 @@ export function ModsView({ service, onRestart, restarting }: Props) {
 
   const upload = (file: File) =>
     job("upload", "Uploading…", async () => {
-      await api.mcUploadMod(file);
+      await api.mcUploadMod(service.id, file);
       return `Uploaded ${file.name}.`;
     });
 
   const enabledCount = mods?.filter((m) => m.enabled).length ?? 0;
 
+  const plugins = info?.folder === "plugins";
+  const word = plugins ? "plugins" : "mods";
+  const Word = plugins ? "Plugins" : "Mods";
+
+  if (info?.loader === "vanilla") {
+    return (
+      <div className="maint mods">
+        <p className="subtle mods-intro">Minecraft {info.gameVersion} · Vanilla.</p>
+        <p>
+          Vanilla Minecraft can't load mods or plugins. To use them, add a <strong>Minecraft (Fabric)</strong> server (light mods, players need Fabric) or a{" "}
+          <strong>Minecraft (Paper)</strong> server (plugins, players join with normal Minecraft) from <strong>Add server</strong>.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="maint mods">
       <p className="subtle mods-intro">
-        {info ? `Minecraft ${info.gameVersion} · ${info.loader === "neoforge" ? "NeoForge" : info.loader}. ` : ""}
-        Changes apply when the server restarts. Players need the same mods in their own game.
+        {info ? `Minecraft ${info.gameVersion} · ${LOADER_NAME[info.loader] ?? info.loader}. ` : ""}
+        Changes apply when the server restarts.{" "}
+        {plugins ? "Plugins only run on the server: players join with normal Minecraft." : "Players need the same mods in their own game (the modpack button makes that easy on NeoForge)."}
       </p>
-      <div className="modpack-row">
+      {info?.loader === "neoforge" && <div className="modpack-row">
         <span className="small"><strong>Modpack for players:</strong></span>
         <button className="btn small" disabled={!info?.neoforge || !mods || !!working.modpack} onClick={() => makeModpack("normal")} title="Just the mods needed to join">
           {working.modpack === "normal" ? <><span className="spinner" /> Checking mods…</> : <><Package size={14} /> Normal</>}
@@ -278,7 +348,7 @@ export function ModsView({ service, onRestart, restarting }: Props) {
           {working.modpack === "optimized" ? <><span className="spinner" /> Checking mods…</> : <><Gauge size={14} /> Optimized</>}
         </button>
         <span className="subtle small">One file that sets up the right Minecraft, NeoForge and mods. Optimized adds Sodium, Iris shaders and other FPS boosts. Make a new one after changing mods.</span>
-      </div>
+      </div>}
       {pack && (
         <div className="modpack-preview">
           <div className="modpack-head">
@@ -318,7 +388,7 @@ export function ModsView({ service, onRestart, restarting }: Props) {
 
       {changed && (
         <div className="restart-banner">
-          <span>Mods changed. Restart {service.name} to apply.</span>
+          <span>{Word} changed. Restart {service.name} to apply.</span>
           <button className="btn play" onClick={onRestart} disabled={restarting}>
             {restarting ? <><span className="spinner" /> Restarting…</> : "Restart now"}
           </button>
@@ -341,7 +411,7 @@ export function ModsView({ service, onRestart, restarting }: Props) {
               className={`btn small ${confirmRemove === `old:${g.gameVersion}` ? "danger" : "ghost"}`}
               onClick={() =>
                 confirmRemove === `old:${g.gameVersion}`
-                  ? (setConfirmRemove(null), job(`old:${g.gameVersion}`, "Deleting…", () => api.mcOldModsRemove(g.gameVersion)))
+                  ? (setConfirmRemove(null), job(`old:${g.gameVersion}`, "Deleting…", () => api.mcOldModsRemove(service.id, g.gameVersion)))
                   : setConfirmRemove(`old:${g.gameVersion}`)
               }
             >
@@ -355,7 +425,7 @@ export function ModsView({ service, onRestart, restarting }: Props) {
         Installed {mods && <span className="subtle">({enabledCount} on, {mods.length - enabledCount} off)</span>}
       </h3>
       {mods === null && !error && <p className="subtle">Loading…</p>}
-      {mods && mods.length === 0 && <p className="subtle">No mods installed.</p>}
+      {mods && mods.length === 0 && <p className="subtle">No {word} installed yet. Search below to add some.</p>}
       {mods && mods.length > 0 && (
         <ul className="mod-list">
           {mods.map((m) => {
@@ -394,7 +464,7 @@ export function ModsView({ service, onRestart, restarting }: Props) {
       )}
 
       <div className="add-head">
-        <h3 className="maint-heading">Add mods</h3>
+        <h3 className="maint-heading">Add {word}</h3>
         <button className="btn ghost small" onClick={() => fileInput.current?.click()} disabled={!!working.upload}>
           {working.upload ? <><span className="spinner" /> Uploading…</> : "Upload .jar from this PC"}
         </button>
@@ -412,7 +482,7 @@ export function ModsView({ service, onRestart, restarting }: Props) {
       </div>
       <input
         className="search wide"
-        placeholder={`Search Modrinth for ${info ? `${info.loader} ${info.gameVersion}` : ""} mods…`}
+        placeholder={`Search Modrinth for ${info ? `${LOADER_NAME[info.loader] ?? info.loader} ${info.gameVersion}` : ""} ${word}…`}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
@@ -431,7 +501,7 @@ export function ModsView({ service, onRestart, restarting }: Props) {
           <option value="newest">Newest</option>
         </select>
       </div>
-      {hits && total > 0 && <p className="small subtle">{total.toLocaleString()} mods work on your server{category ? " in this category" : ""}.</p>}
+      {hits && total > 0 && <p className="small subtle">{total.toLocaleString()} {word} work on your server{category ? " in this category" : ""}.</p>}
       {searchError && <p className="subtle">{searchError}</p>}
       {hits && hits.length === 0 && <p className="subtle">No compatible mods found{query ? ` for "${query}"` : ""}.</p>}
       {hits && hits.length > 0 && (
@@ -448,6 +518,18 @@ export function ModsView({ service, onRestart, restarting }: Props) {
                     <span className="subtle"> by {h.author} · {modrinth.compact(h.downloads)} downloads</span>
                   </div>
                   <p>{h.description}</p>
+                  {clash?.hit.project_id === h.project_id && (
+                    <div className="finding clash">
+                      <strong>⚠ This may break the server</strong>
+                      <ul className="small">
+                        {clash.reasons.map((r) => <li key={r}>{r}</li>)}
+                      </ul>
+                      <span className="install-row">
+                        <button className="btn small ghost" onClick={() => setClash(null)}>Don't install</button>
+                        <button className="btn small danger" onClick={() => install(h, true)}>Install anyway</button>
+                      </span>
+                    </div>
+                  )}
                 </div>
                 <button
                   className={`btn small ${installed ? "ghost" : "play"}`}

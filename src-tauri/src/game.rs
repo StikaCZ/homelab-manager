@@ -43,6 +43,15 @@ pub struct Field {
     min: Option<i64>,
     max: Option<i64>,
     help: &'static str,
+    /// Heading it's shown under on the World tab.
+    group: &'static str,
+}
+
+impl Field {
+    fn group(mut self, g: &'static str) -> Self {
+        self.group = g;
+        self
+    }
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -63,6 +72,12 @@ pub struct GameSettings {
     /// Which extra inputs "New world" needs: "size", "difficulty", "rustsize".
     new_world_options: Vec<&'static str>,
     running: bool,
+    /// Worlds can be listed, loaded and made here.
+    has_worlds: bool,
+    /// Minecraft: live game rules (gamerules.rs).
+    game_rules: bool,
+    /// Saving applies by itself (the server is recreated); otherwise it needs a restart.
+    applies_live: bool,
 }
 
 #[derive(Deserialize, Debug)]
@@ -79,31 +94,21 @@ pub struct NewWorld {
 // ---------------------------------------------------------------- field definitions
 
 fn num(key: &'static str, label: &'static str, min: i64, max: i64, help: &'static str) -> Field {
-    Field { key, label, kind: "number", value: String::new(), options: vec![], min: Some(min), max: Some(max), help }
+    Field { key, label, kind: "number", value: String::new(), options: vec![], min: Some(min), max: Some(max), help, group: "Basics" }
 }
 fn text(key: &'static str, label: &'static str, help: &'static str) -> Field {
-    Field { key, label, kind: "text", value: String::new(), options: vec![], min: None, max: None, help }
+    Field { key, label, kind: "text", value: String::new(), options: vec![], min: None, max: None, help, group: "Basics" }
 }
 fn boolean(key: &'static str, label: &'static str, help: &'static str) -> Field {
-    Field { key, label, kind: "bool", value: String::new(), options: vec![], min: None, max: None, help }
+    Field { key, label, kind: "bool", value: String::new(), options: vec![], min: None, max: None, help, group: "Basics" }
 }
 fn select(key: &'static str, label: &'static str, options: Vec<(&'static str, &'static str)>, help: &'static str) -> Field {
-    Field { key, label, kind: "select", value: String::new(), options, min: None, max: None, help }
+    Field { key, label, kind: "select", value: String::new(), options, min: None, max: None, help, group: "Basics" }
 }
 
 fn fields_for(game: &str) -> Vec<Field> {
     match game {
-        "minecraft" => vec![
-            text("motd", "Message of the day", "Shown in the multiplayer server list."),
-            num("max-players", "Max players", 1, 100, ""),
-            select("difficulty", "Difficulty", vec![("peaceful", "Peaceful"), ("easy", "Easy"), ("normal", "Normal"), ("hard", "Hard")], ""),
-            select("gamemode", "Game mode for new players", vec![("survival", "Survival"), ("creative", "Creative"), ("adventure", "Adventure"), ("spectator", "Spectator")], ""),
-            boolean("pvp", "PvP", "Players can hurt each other."),
-            boolean("white-list", "Whitelist only", "Only players on the whitelist (Players tab) can join."),
-            boolean("allow-flight", "Allow flight", "Off = players flying without permission get kicked (anti-cheat)."),
-            num("view-distance", "View distance (chunks)", 3, 32, "Lower = less CPU and memory."),
-            num("spawn-protection", "Spawn protection (blocks)", 0, 64, "Only ops can build this close to spawn."),
-        ],
+        "minecraft" => mc_fields(),
         "terraria" => vec![
             text("motd", "Message of the day", ""),
             num("maxplayers", "Max players", 1, 255, ""),
@@ -114,9 +119,105 @@ fn fields_for(game: &str) -> Vec<Field> {
             text("RUST_SERVER_NAME", "Server name", "Shown in the Rust server browser."),
             text("RUST_SERVER_DESCRIPTION", "Description", ""),
             num("RUST_SERVER_MAXPLAYERS", "Max players", 1, 200, ""),
+            num("RUST_SERVER_SAVE_INTERVAL", "Save every (seconds)", 60, 3600, "How often the map is saved. Lower = less lost after a crash, a little more lag.").group("Gameplay"),
+            boolean("rust_pve", "PvE (players can't hurt each other)", "Turns off player-versus-player damage.").group("Gameplay"),
+            select("rust_decay", "Building decay", vec![("1", "Normal"), ("0.5", "Half speed"), ("0.25", "Quarter speed"), ("0", "Off: bases never decay"), ("2", "Twice as fast")], "How quickly unprotected buildings fall apart.").group("Gameplay"),
+        ],
+        "valheim" => vec![
+            text("SERVER_NAME", "Server name", "Shown in the server list."),
+            text("WORLD_NAME", "World name", "Changing this starts (or loads) a different world."),
+            text("SERVER_PASS", "Password", "At least 5 characters, and not part of the server name."),
+            select("SERVER_PUBLIC", "Show in the public server list", vec![("false", "No (join by IP)"), ("true", "Yes")], ""),
+            select("vh_preset", "World preset", vec![("", "Normal"), ("casual", "Casual"), ("easy", "Easy"), ("hard", "Hard"), ("hardcore", "Hardcore"), ("immersive", "Immersive"), ("hammer", "Hammer mode (no building cost)")], "A quick difficulty setting; the modifiers below fine-tune it.").group("World modifiers"),
+            select("vh_combat", "Combat", vec![("", "Normal"), ("veryeasy", "Very easy"), ("easy", "Easy"), ("hard", "Hard"), ("veryhard", "Very hard")], "How hard enemies hit.").group("World modifiers"),
+            select("vh_deathpenalty", "Death penalty", vec![("", "Normal"), ("casual", "Casual (keep everything)"), ("veryeasy", "Very easy"), ("easy", "Easy"), ("hard", "Hard"), ("hardcore", "Hardcore (lose everything)")], "What you lose when you die.").group("World modifiers"),
+            select("vh_resources", "Resources", vec![("", "Normal"), ("muchless", "Much less"), ("less", "Less"), ("more", "More"), ("muchmore", "Much more"), ("most", "Most")], "How much you get from mining, chopping and killing.").group("World modifiers"),
+            select("vh_raids", "Raids", vec![("", "Normal"), ("none", "None"), ("muchless", "Much less"), ("less", "Less"), ("more", "More"), ("muchmore", "Much more")], "How often your base gets attacked.").group("World modifiers"),
+            select("vh_portals", "Portals", vec![("", "Normal"), ("casual", "Casual (take metals through)"), ("hard", "Hard (no portals in dungeons)"), ("veryhard", "Very hard (no portals)")], "").group("World modifiers"),
+        ],
+        "palworld" => {
+            let rate = || vec![("0.5", "0.5x"), ("1", "1x (normal)"), ("1.5", "1.5x"), ("2", "2x"), ("3", "3x"), ("5", "5x"), ("10", "10x")];
+            vec![
+                text("SERVER_NAME", "Server name", ""),
+                text("SERVER_PASSWORD", "Password", "Leave empty for no password."),
+                num("PLAYERS", "Max players", 1, 32, ""),
+                select("EXP_RATE", "XP rate", rate(), "How fast players and Pals level up.").group("Rates"),
+                select("PAL_CAPTURE_RATE", "Capture rate", rate(), "How easy Pals are to catch.").group("Rates"),
+                select("PAL_SPAWN_NUM_RATE", "Pal spawn amount", rate(), "More Pals in the world = more CPU.").group("Rates"),
+                select("COLLECTION_DROP_RATE", "Gathering amount", rate(), "Wood, stone and ore per hit.").group("Rates"),
+                select("ENEMY_DROP_ITEM_RATE", "Enemy drops", rate(), "").group("Rates"),
+                select("WORK_SPEED_RATE", "Pal work speed", rate(), "").group("Rates"),
+                select("DAYTIME_SPEEDRATE", "Day length speed", rate(), "Higher = days go by faster.").group("Day & night"),
+                select("NIGHTTIME_SPEEDRATE", "Night length speed", rate(), "Higher = nights go by faster.").group("Day & night"),
+                select("PAL_EGG_DEFAULT_HATCHING_TIME", "Egg hatching time (hours)", vec![("0", "Instant"), ("1", "1 hour"), ("6", "6 hours"), ("12", "12 hours"), ("24", "24 hours"), ("72", "72 hours (normal)")], "").group("Rates"),
+                select("DEATH_PENALTY", "Death penalty", vec![("None", "Keep everything"), ("Item", "Drop items"), ("ItemAndEquipment", "Drop items and equipment"), ("All", "Drop everything, including Pals (normal)")], "").group("Players"),
+                select("ENABLE_PLAYER_TO_PLAYER_DAMAGE", "PvP", vec![("False", "Off"), ("True", "On")], "").group("Players"),
+                select("ENABLE_FRIENDLY_FIRE", "Friendly fire", vec![("False", "Off"), ("True", "On")], "").group("Players"),
+                num("BASE_CAMP_WORKER_MAX_NUM", "Max Pals working at a base", 1, 50, "More = more CPU.").group("Players"),
+            ]
+        }
+        "zomboid" => vec![
+            text("PublicName", "Server name", "Shown in the server browser."),
+            text("ServerWelcomeMessage", "Welcome message", "Shown in chat when someone joins."),
+            num("MaxPlayers", "Max players", 1, 32, ""),
+            text("Password", "Password", "Leave empty for no password."),
+            boolean("PVP", "PvP", "Players can hurt each other.").group("Gameplay"),
+            boolean("PauseEmpty", "Pause when nobody is on", "Time stops while the server is empty.").group("Gameplay"),
+            boolean("SleepAllowed", "Sleeping allowed", "").group("Gameplay"),
+            boolean("SleepNeeded", "Players need sleep", "").group("Gameplay"),
+            boolean("GlobalChat", "Global chat", "").group("Gameplay"),
+            boolean("AnnounceDeath", "Announce deaths", "").group("Gameplay"),
+            boolean("NoFire", "No fire", "Fire can't start or spread.").group("Gameplay"),
+            boolean("PlayerSafehouse", "Players can claim safehouses", "").group("Safehouses & loot"),
+            boolean("SafehouseAllowLoot", "Others can loot safehouses", "").group("Safehouses & loot"),
+            num("HoursForLootRespawn", "Loot respawns after (in-game hours)", 0, 8760, "0 = loot never comes back.").group("Safehouses & loot"),
+            num("SaveWorldEveryMinutes", "Save every (minutes)", 0, 120, "0 = only Project Zomboid's own saves.").group("Server"),
+            boolean("Public", "Show in the public server list", "").group("Server"),
+            boolean("Open", "Anyone can join", "Off = only accounts you add (whitelist).").group("Server"),
+        ],
+        "factorio" => vec![
+            text("name", "Server name", "Shown in the server browser."),
+            text("description", "Description", ""),
+            num("max_players", "Max players", 0, 255, "0 = no limit."),
+            text("game_password", "Password", "Leave empty for no password."),
+            boolean("auto_pause", "Pause when nobody is on", "").group("Gameplay"),
+            num("afk_autokick_interval", "Kick players idle for (minutes)", 0, 240, "0 = never.").group("Gameplay"),
+            num("autosave_interval", "Autosave every (minutes)", 1, 120, "").group("Saves"),
+            num("autosave_slots", "Autosaves to keep", 1, 50, "").group("Saves"),
+            boolean("non_blocking_saving", "Save without freezing the game", "Experimental in Factorio, but stops the save stutter.").group("Saves"),
+            boolean("require_user_verification", "Require a Factorio account", "Off lets people join without logging in to factorio.com.").group("Server"),
         ],
         _ => vec![],
     }
+}
+
+/// server.properties, for every Minecraft server (grouped on the World tab).
+fn mc_fields() -> Vec<Field> {
+    vec![
+        text("motd", "Message of the day", "Shown in the multiplayer server list."),
+        num("max-players", "Max players", 1, 100, ""),
+        select("difficulty", "Difficulty", vec![("peaceful", "Peaceful"), ("easy", "Easy"), ("normal", "Normal"), ("hard", "Hard")], ""),
+        select("gamemode", "Game mode for new players", vec![("survival", "Survival"), ("creative", "Creative"), ("adventure", "Adventure"), ("spectator", "Spectator")], ""),
+        boolean("hardcore", "Hardcore", "One life: players become spectators when they die."),
+        boolean("pvp", "PvP", "Players can hurt each other (newer versions use the PvP game rule below instead)."),
+        boolean("force-gamemode", "Always use that game mode", "Puts players back in the game mode above every time they join."),
+        boolean("white-list", "Whitelist only", "Only players on the whitelist (Players tab) can join.").group("Players & safety"),
+        boolean("enforce-whitelist", "Kick players not on the whitelist", "Also kicks people already online when the whitelist changes.").group("Players & safety"),
+        boolean("allow-flight", "Allow flight", "Off = players flying without permission get kicked (anti-cheat). Turn on if mods add flying.").group("Players & safety"),
+        num("spawn-protection", "Spawn protection (blocks)", 0, 64, "Only ops can build this close to spawn.").group("Players & safety"),
+        num("player-idle-timeout", "Kick idle players after (minutes)", 0, 240, "0 = never.").group("Players & safety"),
+        boolean("hide-online-players", "Hide who's online", "The server list won't show player names.").group("Players & safety"),
+        boolean("enable-command-block", "Command blocks", "").group("Players & safety"),
+        boolean("allow-nether", "Nether", "Off = no Nether at all.").group("World"),
+        num("max-world-size", "World border radius (blocks)", 1000, 29999984, "How far from the centre players can go.").group("World"),
+        boolean("generate-structures", "Structures (villages, temples…)", "Only affects land generated from now on.").group("World"),
+        num("view-distance", "View distance (chunks)", 3, 32, "How far players see real land. Lower = less CPU and memory. Distant Horizons shows the rest.").group("Performance"),
+        num("simulation-distance", "Simulation distance (chunks)", 3, 32, "How far from players mobs, crops and machines keep working. Lower = much less lag.").group("Performance"),
+        num("entity-broadcast-range-percentage", "Entity visible range (%)", 10, 500, "How far away players see mobs. Lower = less network and lag.").group("Performance"),
+        num("pause-when-empty-seconds", "Pause when empty after (seconds)", 0, 3600, "The world stops ticking when nobody is on. 0 = never pause. (Chunky still works.)").group("Performance"),
+        boolean("sync-chunk-writes", "Safe chunk saving", "On = slower saves but safer after a power cut. Off = faster on hard drives.").group("Performance"),
+        num("network-compression-threshold", "Network compression from (bytes)", -1, 1024, "256 is normal. -1 = off (uses more bandwidth, less CPU).").group("Performance"),
+    ]
 }
 
 /// Text that goes into a config line: no line breaks, quotes or control characters.
@@ -177,7 +278,12 @@ missing = [k for k in sets if k not in seen]
 if missing and mode == "props":
     out += [k + "=" + sets[k] for k in missing]
 elif missing:
-    sys.exit("Settings not found in compose.yaml: " + ", ".join(missing))
+    at = next((i for i, l in enumerate(out) if re.match(r"^\s+environment:\s*$", l)), None)
+    if at is None:
+        sys.exit("No environment section in compose.yaml for: " + ", ".join(missing))
+    ind = re.match(r"^(\s*)", out[at]).group(1) + "  "
+    for k in reversed(missing):
+        out.insert(at + 1, ind + k + ": " + json.dumps(sets[k]))
 open(path + ".tmp", "w").write("\n".join(out) + "\n")
 os.replace(path + ".tmp", path)
 '"##;
@@ -212,12 +318,106 @@ async fn apply(id: &str, running: bool) -> Result<(), String> {
 
 // ---------------------------------------------------------------- commands
 
+/// What kind of settings a server has (the catalog's Minecraft servers count as "itzg").
+async fn kind_of(id: &str) -> Result<&'static str, String> {
+    Ok(match id {
+        "minecraft" => "minecraft",
+        "terraria" => "terraria",
+        "rust" => "rust",
+        "valheim" => "valheim",
+        "palworld" => "palworld",
+        "zomboid" => "zomboid",
+        "factorio" => "factorio",
+        _ => {
+            let dir = crate::docker::stack_dir(id).await?;
+            let n = ssh::run(format!("grep -c 'itzg/minecraft-server' {}/compose.yaml; true", crate::docker::sh_q(&dir))).await?;
+            if n.trim() == "0" {
+                return Err(format!("No game settings for '{id}'."));
+            }
+            "itzg"
+        }
+    })
+}
+
+/// `KEY: "value"   # comment` lines of a compose file -> values.
+fn parse_env(text: &str) -> HashMap<String, String> {
+    text.lines()
+        .filter_map(|l| {
+            let (k, v) = l.trim().split_once(':')?;
+            if k.is_empty() || !k.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_') {
+                return None;
+            }
+            Some((k.to_string(), env_value(v)))
+        })
+        .collect()
+}
+
+fn env_value(raw: &str) -> String {
+    let v = raw.trim();
+    for q in ['"', '\''] {
+        if let Some(rest) = v.strip_prefix(q) {
+            return rest.split(q).next().unwrap_or("").to_string();
+        }
+    }
+    v.split(" #").next().unwrap_or("").trim().to_string()
+}
+
+/// Startup arguments as tokens: "+server.pve true -modifier combat hard".
+/// `key` is one or two tokens ("+server.pve", "-modifier combat"); returns the value after it.
+fn arg_get(args: &str, key: &str) -> Option<String> {
+    let t: Vec<&str> = args.split_whitespace().collect();
+    let k: Vec<&str> = key.split_whitespace().collect();
+    (0..t.len()).find(|&i| t[i..].starts_with(&k)).and_then(|i| t.get(i + k.len()).map(|v| v.to_string()))
+}
+
+/// Sets (or with None removes) `key value` in startup arguments, keeping everything else.
+fn arg_set(args: &str, key: &str, value: Option<&str>) -> String {
+    let t: Vec<&str> = args.split_whitespace().collect();
+    let k: Vec<&str> = key.split_whitespace().collect();
+    let mut out: Vec<&str> = Vec::new();
+    let mut i = 0;
+    while i < t.len() {
+        if t[i..].starts_with(&k) {
+            i += k.len() + 1;
+            continue;
+        }
+        out.push(t[i]);
+        i += 1;
+    }
+    let mut s = out.join(" ");
+    if let Some(v) = value {
+        s = format!("{s} {key} {v}").trim().to_string();
+    }
+    s
+}
+
+const VH_MODIFIERS: [&str; 5] = ["combat", "deathpenalty", "resources", "raids", "portals"];
+const RUST_ARGS_DEFAULT: &str = "-batchmode -load -nographics +server.secure 1";
+
+/// A select whose saved value is "2.000000" shows as the "2" option; empty shows the normal one.
+fn normalise_select(f: &mut Field) {
+    if f.kind != "select" || f.options.iter().any(|(k, _)| *k == f.value) {
+        return;
+    }
+    let as_num = f.value.parse::<f64>().ok();
+    let pick = f
+        .options
+        .iter()
+        .find(|(k, _)| as_num.is_some() && k.parse::<f64>().ok() == as_num)
+        .or_else(|| f.options.iter().find(|(k, l)| f.value.is_empty() && (k.is_empty() || l.contains("normal") || l.contains("Normal"))))
+        .or_else(|| if f.value.eq_ignore_ascii_case("true") || f.value.eq_ignore_ascii_case("false") { f.options.iter().find(|(k, _)| k.eq_ignore_ascii_case(&f.value)) } else { None });
+    if let Some((k, _)) = pick {
+        f.value = k.to_string();
+    }
+}
+
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn game_settings(id: String) -> Result<GameSettings, String> {
     stack_containers(&id).await?;
+    let kind = kind_of(&id).await?;
     let running = is_running(&id).await;
-    let mut fields = fields_for(&id);
-    let (values, worlds, opts): (HashMap<String, String>, Vec<World>, Vec<&'static str>) = match id.as_str() {
+    let mut fields = fields_for(if kind == "itzg" { "minecraft" } else { kind });
+    let (values, worlds, opts): (HashMap<String, String>, Vec<World>, Vec<&'static str>) = match kind {
         "minecraft" => {
             let out = ssh::run(format!(
                 "cat {MC_PROPS}; echo @@WORLDS@@; for d in {MC_DATA}/*/; do [ -f \"$d/level.dat\" ] && printf '%s\\t%s\\t%s\\n' \"$(basename \"$d\")\" \"$(du -sh \"$d\" | cut -f1)\" \"$(date -r \"$d/level.dat\" +%Y-%m-%d)\"; done; true"
@@ -264,22 +464,72 @@ pub async fn game_settings(id: String) -> Result<GameSettings, String> {
             ))
             .await?;
             let (env, list) = out.split_once("@@WORLDS@@").unwrap_or((out.as_str(), ""));
-            let values = parse_kv(env, ':');
+            let mut values = parse_env(env);
             let cur = format!("{}:{}", values.get("RUST_SERVER_WORLDSIZE").cloned().unwrap_or_default(), values.get("RUST_SERVER_SEED").cloned().unwrap_or_default());
             let mut worlds: Vec<World> = list.lines().filter_map(|f| parse_rust_save(f, &cur)).collect();
             worlds.dedup_by(|a, b| a.id == b.id);
             if !worlds.iter().any(|w| w.current) {
                 worlds.insert(0, World { id: cur.clone(), name: rust_map_name(&cur), detail: "current map (not saved yet)".into(), current: true });
             }
+            let args = ssh::run(format!("grep -E '^\\s+RUST_SERVER_STARTUP_ARGUMENTS:' {RUST_COMPOSE} | head -1; true")).await.unwrap_or_default();
+            let args = parse_env(&args).remove("RUST_SERVER_STARTUP_ARGUMENTS").unwrap_or_else(|| RUST_ARGS_DEFAULT.into());
+            values.insert("rust_pve".into(), arg_get(&args, "+server.pve").unwrap_or_else(|| "false".into()));
+            values.insert("rust_decay".into(), arg_get(&args, "+decay.scale").unwrap_or_else(|| "1".into()));
             (values, worlds, vec!["rustsize"])
+        }
+        "itzg" => {
+            let dir = crate::docker::stack_dir(&id).await?;
+            let props = ssh::run(format!("cat {}/data/server.properties 2>/dev/null; true", crate::docker::sh_q(&dir))).await?;
+            (parse_kv(&props, '='), vec![], vec![])
+        }
+        "valheim" | "palworld" => {
+            let dir = crate::docker::stack_dir(&id).await?;
+            let env = ssh::run(format!("grep -E '^\\s+[A-Z_]+:' {}/compose.yaml; true", crate::docker::sh_q(&dir))).await?;
+            let mut values = parse_env(&env);
+            if kind == "valheim" {
+                let args = values.get("SERVER_ARGS").cloned().unwrap_or_default();
+                values.insert("vh_preset".into(), arg_get(&args, "-preset").unwrap_or_default());
+                for m in VH_MODIFIERS {
+                    values.insert(format!("vh_{m}"), arg_get(&args, &format!("-modifier {m}")).unwrap_or_default());
+                }
+            }
+            (values, vec![], vec![])
+        }
+        "zomboid" => {
+            let dir = crate::docker::stack_dir(&id).await?;
+            let q = crate::docker::sh_q(&dir);
+            let out = ssh::run(format!("n=$(grep -m1 '^SERVER_NAME=' {q}/.env | cut -d= -f2- | tr -d '\"'); cat {q}/data/Server/\"$n\".ini 2>/dev/null; true")).await?;
+            if out.trim().is_empty() {
+                return Err("Start Project Zomboid once first: it makes its settings file on the first start.".into());
+            }
+            (parse_kv(&out, '='), vec![], vec![])
+        }
+        "factorio" => {
+            let dir = crate::docker::stack_dir(&id).await?;
+            let text = crate::gamemods::read(&dir, FACTORIO_SETTINGS).await?;
+            let v: serde_json::Value = serde_json::from_str(&text).map_err(|_| "Start Factorio once first: it makes its settings file on the first start.".to_string())?;
+            let values = v.as_object().into_iter().flatten().map(|(k, v)| (k.clone(), v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()))).collect();
+            (values, vec![], vec![])
         }
         _ => return Err(format!("No game settings for '{id}'.")),
     };
     for f in &mut fields {
         f.value = values.get(f.key).cloned().unwrap_or_default();
+        normalise_select(f);
     }
-    Ok(GameSettings { fields, worlds, new_world_options: opts, running })
+    let has_worlds = matches!(kind, "minecraft" | "terraria" | "rust");
+    Ok(GameSettings {
+        fields,
+        worlds,
+        new_world_options: opts,
+        running,
+        has_worlds,
+        game_rules: matches!(kind, "minecraft" | "itzg"),
+        applies_live: matches!(kind, "rust" | "valheim" | "palworld"),
+    })
 }
+
+const FACTORIO_SETTINGS: &str = "data/config/server-settings.json";
 
 /// "proceduralmap.2000.12345.262.sav" -> World { id: "2000:12345", ... }
 fn parse_rust_save(file: &str, current: &str) -> Option<World> {
@@ -298,8 +548,22 @@ fn rust_map_name(id: &str) -> String {
 
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn game_settings_save(id: String, values: HashMap<String, String>) -> Result<String, String> {
+    // For the activity log (Logs tab → What the app did).
+    let log_svc = id.clone();
+    let mut keys: Vec<&String> = values.keys().collect();
+    keys.sort();
+    let log_note = format!("Changed world settings: {}", keys.iter().map(|k| k.as_str()).collect::<Vec<_>>().join(", "));
+    let r = game_settings_save_inner(id, values).await;
+    if r.is_ok() {
+        crate::activity::log(&log_svc, &log_note).await;
+    }
+    r
+}
+
+async fn game_settings_save_inner(id: String, values: HashMap<String, String>) -> Result<String, String> {
     stack_containers(&id).await?;
-    let fields = fields_for(&id);
+    let kind = kind_of(&id).await?;
+    let fields = fields_for(if kind == "itzg" { "minecraft" } else { kind });
     let mut set = HashMap::new();
     for (k, v) in &values {
         let f = fields.iter().find(|f| f.key == k).ok_or(format!("Unknown setting '{k}'."))?;
@@ -308,14 +572,89 @@ pub async fn game_settings_save(id: String, values: HashMap<String, String>) -> 
     if set.is_empty() {
         return Ok("Nothing to save.".into());
     }
-    match id.as_str() {
+    let dir = if kind == "minecraft" || kind == "terraria" { String::new() } else { crate::docker::stack_dir(&id).await? };
+    let q = crate::docker::sh_q(&dir);
+    match kind {
         "minecraft" => edit_file(MC_PROPS, "props", &set, &[]).await?,
         "terraria" => edit_file(&tm_conf(), "props", &set, &[]).await?,
-        "rust" => {
-            edit_file(RUST_COMPOSE, "env", &set, &[]).await?;
-            // Rust reads these at container creation: recreate (and keep it stopped if it was).
-            apply("rust", is_running("rust").await).await?;
-            return Ok("Saved. Rust picked up the new settings.".into());
+        "itzg" => {
+            // The image rewrites server.properties from its settings at every start unless told not to.
+            let compose = format!("{dir}/compose.yaml");
+            let had = ssh::run(format!("grep -c OVERRIDE_SERVER_PROPERTIES {q}/compose.yaml; true")).await?.trim() != "0";
+            edit_file(&format!("{dir}/data/server.properties"), "props", &set, &[]).await?;
+            if !had {
+                edit_file(&compose, "env", &HashMap::from([("OVERRIDE_SERVER_PROPERTIES".to_string(), "false".to_string())]), &[]).await?;
+                let running = is_running(&id).await;
+                ssh::run(format!("cd {q} && docker compose up -d{} >/dev/null 2>&1", if running { "" } else { " --no-start" })).await?;
+                return Ok(if running { "Saved. It restarted once to use the new settings.".into() } else { "Saved. They're used when it starts.".into() });
+            }
+        }
+        "rust" | "valheim" | "palworld" => {
+            let compose = if kind == "rust" { RUST_COMPOSE.to_string() } else { format!("{dir}/compose.yaml") };
+            let mut env: HashMap<String, String> = set.iter().filter(|(k, _)| !k.starts_with("rust_") && !k.starts_with("vh_")).map(|(k, v)| (k.clone(), v.clone())).collect();
+            // Settings that are really startup arguments.
+            if kind == "rust" && set.keys().any(|k| k.starts_with("rust_")) {
+                let cur = ssh::run(format!("grep -E '^\\s+RUST_SERVER_STARTUP_ARGUMENTS:' {RUST_COMPOSE} | head -1; true")).await.unwrap_or_default();
+                let mut args = parse_env(&cur).remove("RUST_SERVER_STARTUP_ARGUMENTS").unwrap_or_else(|| RUST_ARGS_DEFAULT.into());
+                if let Some(v) = set.get("rust_pve") {
+                    args = arg_set(&args, "+server.pve", (v == "true").then_some("true"));
+                }
+                if let Some(v) = set.get("rust_decay") {
+                    args = arg_set(&args, "+decay.scale", (v != "1").then_some(v.as_str()));
+                }
+                env.insert("RUST_SERVER_STARTUP_ARGUMENTS".into(), args);
+            }
+            if kind == "valheim" && set.keys().any(|k| k.starts_with("vh_")) {
+                let cur = ssh::run(format!("grep -E '^\\s+SERVER_ARGS:' {q}/compose.yaml | head -1; true")).await.unwrap_or_default();
+                let mut args = parse_env(&cur).remove("SERVER_ARGS").unwrap_or_default();
+                if let Some(v) = set.get("vh_preset") {
+                    args = arg_set(&args, "-preset", (!v.is_empty()).then_some(v.as_str()));
+                }
+                for m in VH_MODIFIERS {
+                    if let Some(v) = set.get(&format!("vh_{m}")) {
+                        args = arg_set(&args, &format!("-modifier {m}"), (!v.is_empty()).then_some(v.as_str()));
+                    }
+                }
+                env.insert("SERVER_ARGS".into(), args);
+            }
+            if kind == "valheim" {
+                if let Some(p) = env.get("SERVER_PASS") {
+                    if p.len() < 5 {
+                        return Err("The Valheim password needs at least 5 characters.".into());
+                    }
+                }
+            }
+            edit_file(&compose, "env", &env, &[]).await?;
+            // These are read when the container is made: recreate it (and keep it stopped if it was).
+            let running = is_running(&id).await;
+            let folder = if kind == "rust" { "/opt/homelab/rust".to_string() } else { q.clone() };
+            ssh::run(format!("cd {folder} && docker compose up -d{} >/dev/null 2>&1", if running { "" } else { " --no-start" })).await?;
+            return Ok(if running { "Saved. It restarted to use the new settings.".into() } else { "Saved. They're used when it starts.".into() });
+        }
+        "zomboid" => {
+            let name = ssh::run(format!("grep -m1 '^SERVER_NAME=' {q}/.env | cut -d= -f2- | tr -d '\"'")).await?.trim().to_string();
+            if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+                return Err("Couldn't read the world name from the server's settings.".into());
+            }
+            edit_file(&format!("{dir}/data/Server/{name}.ini"), "props", &set, &[]).await?;
+        }
+        "factorio" => {
+            let text = crate::gamemods::read(&dir, FACTORIO_SETTINGS).await?;
+            let mut v: serde_json::Value = serde_json::from_str(&text).map_err(|_| "Factorio's settings file couldn't be read.".to_string())?;
+            let obj = v.as_object_mut().ok_or("Factorio's settings file looks wrong.")?;
+            for (k, val) in &set {
+                let f = fields.iter().find(|f| f.key == k).ok_or("Unknown setting.")?;
+                obj.insert(
+                    k.clone(),
+                    match f.kind {
+                        "number" => serde_json::json!(val.parse::<i64>().unwrap_or(0)),
+                        "bool" => serde_json::json!(val == "true"),
+                        _ => serde_json::json!(val),
+                    },
+                );
+            }
+            let pretty = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?;
+            crate::gamemods::write(&dir, FACTORIO_SETTINGS, &(pretty + "\n")).await?;
         }
         _ => return Err(format!("No game settings for '{id}'.")),
     }
@@ -324,6 +663,17 @@ pub async fn game_settings_save(id: String, values: HashMap<String, String>) -> 
 
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn game_world_load(id: String, world: String) -> Result<String, String> {
+    // For the activity log (Logs tab → What the app did).
+    let log_svc = id.clone();
+    let log_note = format!("Switched to world {world}");
+    let r = game_world_load_inner(id, world).await;
+    if r.is_ok() {
+        crate::activity::log(&log_svc, &log_note).await;
+    }
+    r
+}
+
+async fn game_world_load_inner(id: String, world: String) -> Result<String, String> {
     let settings = game_settings(id.clone()).await?;
     let w = settings.worlds.iter().find(|w| w.id == world).ok_or("That world doesn't exist.")?;
     if w.current {
@@ -360,6 +710,17 @@ pub async fn game_world_load(id: String, world: String) -> Result<String, String
 
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn game_world_new(id: String, world: NewWorld) -> Result<String, String> {
+    // For the activity log (Logs tab → What the app did).
+    let log_svc = id.clone();
+    let log_note = "Made a new world".to_string();
+    let r = game_world_new_inner(id, world).await;
+    if r.is_ok() {
+        crate::activity::log(&log_svc, &log_note).await;
+    }
+    r
+}
+
+async fn game_world_new_inner(id: String, world: NewWorld) -> Result<String, String> {
     let settings = game_settings(id.clone()).await?;
     let name = check_world_name(world.name.trim())?.to_string();
     let seed = clean_text(&world.seed, 40);
@@ -410,6 +771,17 @@ pub async fn game_world_new(id: String, world: NewWorld) -> Result<String, Strin
 /// Delete a world that isn't loaded, for good (older backups still have it until they're cleaned up).
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn game_world_delete(id: String, world: String) -> Result<String, String> {
+    // For the activity log (Logs tab → What the app did).
+    let log_svc = id.clone();
+    let log_note = format!("Deleted world {world}");
+    let r = game_world_delete_inner(id, world).await;
+    if r.is_ok() {
+        crate::activity::log(&log_svc, &log_note).await;
+    }
+    r
+}
+
+async fn game_world_delete_inner(id: String, world: String) -> Result<String, String> {
     let settings = game_settings(id.clone()).await?;
     let w = settings.worlds.iter().find(|w| w.id == world).ok_or("That world doesn't exist (any more).")?;
     if w.current {
@@ -450,6 +822,48 @@ fn rust_seed(v: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn env_and_args() {
+        let env = parse_env("      RUST_SERVER_NAME: \"Homelab Rust\"\n      RUST_SERVER_SAVE_INTERVAL: \"300\"             # save every 5 minutes\n      TZ: Europe/London\n      lower: x\n");
+        assert_eq!(env.get("RUST_SERVER_NAME").map(String::as_str), Some("Homelab Rust"));
+        assert_eq!(env.get("RUST_SERVER_SAVE_INTERVAL").map(String::as_str), Some("300"));
+        assert_eq!(env.get("TZ").map(String::as_str), Some("Europe/London"));
+        assert!(!env.contains_key("lower"));
+        let a = "-batchmode -load +server.secure 1 +decay.scale 0.5";
+        assert_eq!(arg_get(a, "+decay.scale").as_deref(), Some("0.5"));
+        assert_eq!(arg_set(a, "+decay.scale", None), "-batchmode -load +server.secure 1");
+        assert_eq!(arg_set(a, "+server.pve", Some("true")), "-batchmode -load +server.secure 1 +decay.scale 0.5 +server.pve true");
+        let v = "-crossplay -modifier combat hard -preset easy";
+        assert_eq!(arg_get(v, "-modifier combat").as_deref(), Some("hard"));
+        assert_eq!(arg_set(v, "-modifier combat", Some("veryhard")), "-crossplay -preset easy -modifier combat veryhard");
+        assert_eq!(arg_set("", "-preset", Some("hard")), "-preset hard");
+    }
+
+    #[test]
+    fn selects_match_saved_values() {
+        let mut f = select("EXP_RATE", "XP", vec![("0.5", "0.5x"), ("1", "1x (normal)"), ("2", "2x")], "");
+        f.value = "2.000000".into();
+        normalise_select(&mut f);
+        assert_eq!(f.value, "2");
+        f.value = String::new();
+        normalise_select(&mut f);
+        assert_eq!(f.value, "1");
+        let mut b = select("ENABLE_FRIENDLY_FIRE", "FF", vec![("False", "Off"), ("True", "On")], "");
+        b.value = "false".into();
+        normalise_select(&mut b);
+        assert_eq!(b.value, "False");
+    }
+
+    #[test]
+    fn every_game_has_fields() {
+        for g in ["minecraft", "terraria", "rust", "valheim", "palworld", "zomboid", "factorio"] {
+            let f = fields_for(g);
+            assert!(!f.is_empty(), "{g}");
+            let mut keys = std::collections::HashSet::new();
+            assert!(f.iter().all(|x| keys.insert(x.key)), "{g} has a key twice");
+        }
+    }
 
     #[test]
     fn validation() {

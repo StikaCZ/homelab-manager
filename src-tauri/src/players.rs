@@ -78,6 +78,25 @@ pub async fn players_snapshot(game: String) -> Result<Snapshot, String> {
 /// action: kick | ban | unban | whitelist_add | whitelist_remove
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn players_action(game: String, action: String, id: String, name: String, reason: String) -> Result<String, String> {
+    // For the activity log (Logs tab → What the app did).
+    let log_svc = game.clone();
+    let who = if name.is_empty() { id.clone() } else { name.clone() };
+    let log_note = match action.as_str() {
+        "kick" => format!("Kicked {who}"),
+        "ban" => format!("Banned {who}"),
+        "unban" => format!("Unbanned {who}"),
+        "whitelist_add" => format!("Added {who} to the whitelist"),
+        "whitelist_remove" => format!("Removed {who} from the whitelist"),
+        a => format!("{a} {who}"),
+    };
+    let r = players_action_inner(game, action, id, name, reason).await;
+    if r.is_ok() {
+        crate::activity::log(&log_svc, &log_note).await;
+    }
+    r
+}
+
+async fn players_action_inner(game: String, action: String, id: String, name: String, reason: String) -> Result<String, String> {
     let reason = clean_reason(&reason);
     match game.as_str() {
         "rust" => rust_action(&action, &id, &name, &reason).await,
@@ -93,6 +112,22 @@ pub async fn players_action(game: String, action: String, id: String, name: Stri
 /// command typed by you. Everything is checked before it goes into a command.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn players_tool(game: String, tool: String, id: String, name: String, text: String) -> Result<String, String> {
+    // For the activity log (Logs tab → What the app did).
+    let log_svc = game.clone();
+    let log_note = match tool.as_str() {
+        "console" => format!("Console: {text}"),
+        "say" => format!("Said in chat: {text}"),
+        t if name.is_empty() && id.is_empty() => format!("Admin tool: {t}"),
+        t => format!("Admin tool: {t} for {}", if name.is_empty() { &id } else { &name }),
+    };
+    let r = players_tool_inner(game, tool, id, name, text).await;
+    if r.is_ok() {
+        crate::activity::log(&log_svc, &log_note).await;
+    }
+    r
+}
+
+async fn players_tool_inner(game: String, tool: String, id: String, name: String, text: String) -> Result<String, String> {
     match game.as_str() {
         "rust" => rust_tool(&tool, &id, &name, &text).await,
         "minecraft" => mc_tool(&tool, &id, &text).await,
@@ -313,6 +348,22 @@ async fn rust_tool(tool: &str, id: &str, name: &str, text: &str) -> Result<Strin
         "day" => (vec!["env.time 12".into()], "It's midday now.".into()),
         "night" => (vec!["env.time 0".into()], "It's midnight now.".into()),
         "clear_weather" => (vec!["weather.load Clear".into()], "The weather is clear.".into()),
+        "rain" => (vec!["weather.load Storm".into()], "A storm is coming.".into()),
+        "fog_off" => (vec!["weather.fog 0".into()], "The fog is gone.".into()),
+        "airdrop" => (vec!["spawn cargoplane".into()], "A cargo plane is on its way with an airdrop.".into()),
+        "heli" => (vec!["spawn patrolhelicopter".into()], "A patrol helicopter is out.".into()),
+        "players" => (vec!["status".into()], String::new()),
+        "tp_to" => (vec![format!("teleport \"{}\" \"{}\"", rust_id(id)?, clean_reason(text))], format!("Teleported {who}.")),
+        "give" => {
+            // "wood 1000" -> inventory.giveto <id> wood 1000
+            let mut it = text.split_whitespace();
+            let item = it.next().unwrap_or("").to_lowercase();
+            let count: u32 = it.next().map(|c| c.parse().map_err(|_| "The amount must be a number.".to_string())).transpose()?.unwrap_or(1);
+            if item.is_empty() || item.len() > 60 || !item.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '_' || c == '-') || !(1..=100_000).contains(&count) {
+                return Err("Enter an item short name and amount, e.g. wood 1000 or rifle.ak 1.".into());
+            }
+            (vec![format!("inventory.giveto {} {item} {count}", rust_id(id)?)], format!("Gave {who} {count} {item}."))
+        }
         "console" => (vec![clean_text(text, 200)?], String::new()),
         _ => return Err(format!("Rust can't do '{tool}'.")),
     };
@@ -499,12 +550,45 @@ async fn mc_tool(tool: &str, name: &str, text: &str) -> Result<String, String> {
         "survival" => format!("gamemode survival {}", player()?),
         "spectator" => format!("gamemode spectator {}", player()?),
         "heal" => format!("effect give {} minecraft:instant_health 1 10", player()?),
+        "adventure" => format!("gamemode adventure {}", player()?),
+        "feed" => format!("effect give {} minecraft:saturation 1 20", player()?),
+        "night_vision" => format!("effect give {} minecraft:night_vision 600 0 true", player()?),
+        "clear_effects" => format!("effect clear {}", player()?),
+        "xp" => format!("xp add {} 10 levels", player()?),
+        "smite" => format!("execute at {} run summon minecraft:lightning_bolt", player()?),
+        "tp_to" => format!("tp {} {}", player()?, mc_name(text.trim())?),
+        "tp_here" => format!("tp {} {}", mc_name(text.trim())?, player()?),
+        "tp_xyz" => {
+            let n: Vec<i64> = text.split_whitespace().map(|v| v.parse::<i64>().map_err(|_| "Enter X Y Z as numbers, e.g. 100 70 -200.".to_string())).collect::<Result<_, _>>()?;
+            if n.len() != 3 || n.iter().any(|v| v.abs() > 30_000_000) || !(-64..=320).contains(&n[1]) {
+                return Err("Enter X Y Z, e.g. 100 70 -200 (Y between -64 and 320).".into());
+            }
+            format!("tp {} {} {} {}", player()?, n[0], n[1], n[2])
+        }
+        "give" => {
+            // "diamond 5" -> give Steve minecraft:diamond 5
+            let mut it = text.split_whitespace();
+            let item = it.next().unwrap_or("").trim_start_matches("minecraft:").to_lowercase();
+            let count: u32 = it.next().map(|c| c.parse().map_err(|_| "The amount must be a number.".to_string())).transpose()?.unwrap_or(1);
+            if item.is_empty() || item.len() > 60 || !item.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == ':') || !(1..=6400).contains(&count) {
+                return Err("Enter an item and amount, e.g. diamond 5 (item names like oak_log, iron_ingot).".into());
+            }
+            let full = if item.contains(':') { item } else { format!("minecraft:{item}") };
+            format!("give {} {full} {count}", player()?)
+        }
         "say" => format!("say {}", clean_text(text, 200)?),
         "save" => "save-all".into(),
         "day" => "time set day".into(),
         "night" => "time set night".into(),
         "clear_weather" => "weather clear".into(),
         "rain" => "weather rain".into(),
+        "thunder" => "weather thunder".into(),
+        "noon" => "time set noon".into(),
+        "midnight" => "time set midnight".into(),
+        "clear_items" => "kill @e[type=minecraft:item]".into(),
+        "clear_xp_orbs" => "kill @e[type=minecraft:experience_orb]".into(),
+        "reload" => "reload".into(),
+        "tps" => "neoforge tps".into(),
         "difficulty" => match text {
             "peaceful" | "easy" | "normal" | "hard" => format!("difficulty {text}"),
             _ => return Err("Pick peaceful, easy, normal or hard.".into()),

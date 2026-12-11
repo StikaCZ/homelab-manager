@@ -60,7 +60,7 @@ const fn input(key: &'static str, label: &'static str, kind: &'static str, defau
 }
 
 pub fn templates() -> Vec<Template> {
-    vec![
+    let mut all = vec![
         // ------------------------------------------------------------ games
         Template {
             id: "valheim",
@@ -1466,6 +1466,1133 @@ services:
       homelab.backup: "/usr/src/paperless/data /usr/src/paperless/media"
 "###,
         },
+        // ------------------------------------------------------------ more apps (0.8.4)
+        Template {
+            id: "sonarr",
+            name: "Sonarr",
+            category: "app",
+            description: "Finds and downloads new episodes of your series automatically (with Prowlarr and qBittorrent), then files them for Jellyfin.",
+            memory_gb: 0.3,
+            ports: vec![p(8989, "tcp")],
+            inputs: vec![input("DOWNLOADS_DIR", "Downloads folder on the server", "path", "/home/you/Videos/downloads", false, "Use the same folder as qBittorrent, so Sonarr sees finished downloads. Shows go in its shows/ folder.")],
+            connect: "Open http://192.168.1.50:8989. Settings → Media Management → add /downloads/shows as the root folder. Settings → Download Clients → qBittorrent at 192.168.1.50 port 8090, category Shows. Add indexers through Prowlarr.",
+            compose: r###"name: sonarr
+services:
+  sonarr:
+    image: lscr.io/linuxserver/sonarr:latest
+    container_name: sonarr
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Europe/London
+    ports:
+      - "8989:8989"
+    volumes:
+      - ./config:/config
+      - "${DOWNLOADS_DIR}:/downloads"
+    mem_limit: 1g
+    restart: unless-stopped
+    labels:
+      homelab.name: "Sonarr"
+      homelab.url: "http://192.168.1.50:8989"
+      homelab.backup: "/config"
+"###,
+        },
+        Template {
+            id: "radarr",
+            name: "Radarr",
+            category: "app",
+            description: "Like Sonarr, for films: finds, downloads and files them for Jellyfin automatically.",
+            memory_gb: 0.3,
+            ports: vec![p(7878, "tcp")],
+            inputs: vec![input("DOWNLOADS_DIR", "Downloads folder on the server", "path", "/home/you/Videos/downloads", false, "Use the same folder as qBittorrent. Films go in its movies/ folder.")],
+            connect: "Open http://192.168.1.50:7878. Settings → Media Management → add /downloads/movies as the root folder. Settings → Download Clients → qBittorrent at 192.168.1.50 port 8090, category Movies.",
+            compose: r###"name: radarr
+services:
+  radarr:
+    image: lscr.io/linuxserver/radarr:latest
+    container_name: radarr
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Europe/London
+    ports:
+      - "7878:7878"
+    volumes:
+      - ./config:/config
+      - "${DOWNLOADS_DIR}:/downloads"
+    mem_limit: 1g
+    restart: unless-stopped
+    labels:
+      homelab.name: "Radarr"
+      homelab.url: "http://192.168.1.50:7878"
+      homelab.backup: "/config"
+"###,
+        },
+        Template {
+            id: "lidarr",
+            name: "Lidarr",
+            category: "app",
+            description: "Like Sonarr, for music albums. Works well with Navidrome.",
+            memory_gb: 0.3,
+            ports: vec![p(8686, "tcp")],
+            inputs: vec![input("DOWNLOADS_DIR", "Downloads folder on the server", "path", "/home/you/Videos/downloads", false, "Use the same folder as qBittorrent.")],
+            connect: "Open http://192.168.1.50:8686. Add /downloads/music as the root folder and qBittorrent (192.168.1.50:8090) as the download client.",
+            compose: r###"name: lidarr
+services:
+  lidarr:
+    image: lscr.io/linuxserver/lidarr:latest
+    container_name: lidarr
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Europe/London
+    ports:
+      - "8686:8686"
+    volumes:
+      - ./config:/config
+      - "${DOWNLOADS_DIR}:/downloads"
+    mem_limit: 1g
+    restart: unless-stopped
+    labels:
+      homelab.name: "Lidarr"
+      homelab.url: "http://192.168.1.50:8686"
+      homelab.backup: "/config"
+"###,
+        },
+        Template {
+            id: "prowlarr",
+            name: "Prowlarr",
+            category: "app",
+            description: "One place to manage torrent and Usenet search sites (indexers) for Sonarr, Radarr and Lidarr.",
+            memory_gb: 0.2,
+            ports: vec![p(9696, "tcp")],
+            inputs: vec![],
+            connect: "Open http://192.168.1.50:9696, add your indexers, then Settings → Apps → add Sonarr/Radarr/Lidarr (with their API keys from their Settings → General).",
+            compose: r###"name: prowlarr
+services:
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: prowlarr
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Europe/London
+    ports:
+      - "9696:9696"
+    volumes:
+      - ./config:/config
+    mem_limit: 512m
+    restart: unless-stopped
+    labels:
+      homelab.name: "Prowlarr"
+      homelab.url: "http://192.168.1.50:9696"
+      homelab.backup: "/config"
+"###,
+        },
+        Template {
+            id: "bazarr",
+            name: "Bazarr",
+            category: "app",
+            description: "Downloads subtitles for everything Sonarr and Radarr get.",
+            memory_gb: 0.2,
+            ports: vec![p(6767, "tcp")],
+            inputs: vec![input("DOWNLOADS_DIR", "Downloads folder on the server", "path", "/home/you/Videos/downloads", false, "The same folder as Sonarr and Radarr.")],
+            connect: "Open http://192.168.1.50:6767 and connect Sonarr (port 8989) and Radarr (port 7878) under Settings, then pick subtitle languages and providers.",
+            compose: r###"name: bazarr
+services:
+  bazarr:
+    image: lscr.io/linuxserver/bazarr:latest
+    container_name: bazarr
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Europe/London
+    ports:
+      - "6767:6767"
+    volumes:
+      - ./config:/config
+      - "${DOWNLOADS_DIR}:/downloads"
+    mem_limit: 512m
+    restart: unless-stopped
+    labels:
+      homelab.name: "Bazarr"
+      homelab.url: "http://192.168.1.50:6767"
+      homelab.backup: "/config"
+"###,
+        },
+        Template {
+            id: "plex",
+            name: "Plex",
+            category: "app",
+            description: "Popular media server (an alternative to Jellyfin). Some features need a Plex Pass.",
+            memory_gb: 1.0,
+            ports: vec![p(32400, "tcp")],
+            inputs: vec![
+                input("MEDIA_DIR", "Media folder on the server", "path", "/home/you/Videos", false, "Must already exist. Plex sees it as /media."),
+                input("PLEX_CLAIM", "Claim code (optional)", "text", "", true, "From plex.tv/claim (valid for 4 minutes). Links the server to your Plex account straight away."),
+            ],
+            connect: "Open http://192.168.1.50:32400/web, sign in, and add libraries from /media.",
+            compose: r###"name: plex
+services:
+  plex:
+    image: lscr.io/linuxserver/plex:latest
+    container_name: plex
+    network_mode: host
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Europe/London
+      VERSION: docker
+      PLEX_CLAIM: "${PLEX_CLAIM}"
+    volumes:
+      - ./config:/config
+      - "${MEDIA_DIR}:/media"
+    mem_limit: 4g
+    restart: unless-stopped
+    labels:
+      homelab.name: "Plex"
+      homelab.url: "http://192.168.1.50:32400/web"
+      homelab.backup: "skip"
+"###,
+        },
+        Template {
+            id: "calibre-web",
+            name: "Calibre-Web",
+            category: "app",
+            description: "Read and download your e-books from any browser or e-reader (uses a Calibre library).",
+            memory_gb: 0.2,
+            ports: vec![p(8083, "tcp")],
+            inputs: vec![input("BOOKS_DIR", "Calibre library folder on the server", "path", "/home/you/Books", false, "Must already exist and contain metadata.db (a Calibre library).")],
+            connect: "Open http://192.168.1.50:8083 (user admin, password admin123: change it straight away) and set the library folder to /books.",
+            compose: r###"name: calibre-web
+services:
+  calibre-web:
+    image: lscr.io/linuxserver/calibre-web:latest
+    container_name: calibre-web
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Europe/London
+    ports:
+      - "8083:8083"
+    volumes:
+      - ./config:/config
+      - "${BOOKS_DIR}:/books"
+    mem_limit: 512m
+    restart: unless-stopped
+    labels:
+      homelab.name: "Calibre-Web"
+      homelab.url: "http://192.168.1.50:8083"
+      homelab.backup: "/config"
+"###,
+        },
+        Template {
+            id: "portainer",
+            name: "Portainer",
+            category: "app",
+            description: "A full Docker control panel in your browser, for when you want to see every container, image and network.",
+            memory_gb: 0.1,
+            ports: vec![p(9443, "tcp")],
+            inputs: vec![],
+            connect: "Open https://192.168.1.50:9443 within 5 minutes and create the admin account (your browser warns about the certificate the first time; that's expected).",
+            compose: r###"name: portainer
+services:
+  portainer:
+    image: portainer/portainer-ce:lts
+    container_name: portainer
+    ports:
+      - "9443:9443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./data:/data
+    mem_limit: 512m
+    restart: unless-stopped
+    labels:
+      homelab.name: "Portainer"
+      homelab.url: "https://192.168.1.50:9443"
+      homelab.backup: "/data"
+"###,
+        },
+        Template {
+            id: "dozzle",
+            name: "Dozzle",
+            category: "app",
+            description: "Live logs of every container on one page, with search. Read-only and very light.",
+            memory_gb: 0.05,
+            ports: vec![p(8081, "tcp")],
+            inputs: vec![],
+            connect: "Open http://192.168.1.50:8081.",
+            compose: r###"name: dozzle
+services:
+  dozzle:
+    image: amir20/dozzle:latest
+    container_name: dozzle
+    ports:
+      - "8081:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    mem_limit: 256m
+    restart: unless-stopped
+    labels:
+      homelab.name: "Dozzle"
+      homelab.url: "http://192.168.1.50:8081"
+"###,
+        },
+        Template {
+            id: "glances",
+            name: "Glances",
+            category: "app",
+            description: "Live CPU, memory, disk, network and temperature of the whole server on one page.",
+            memory_gb: 0.1,
+            ports: vec![p(61208, "tcp")],
+            inputs: vec![],
+            connect: "Open http://192.168.1.50:61208.",
+            compose: r###"name: glances
+services:
+  glances:
+    image: nicolargo/glances:latest-full
+    container_name: glances
+    pid: host
+    environment:
+      GLANCES_OPT: "-w"
+      TZ: Europe/London
+    ports:
+      - "61208:61208"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /etc/os-release:/etc/os-release:ro
+    mem_limit: 512m
+    restart: unless-stopped
+    labels:
+      homelab.name: "Glances"
+      homelab.url: "http://192.168.1.50:61208"
+"###,
+        },
+        Template {
+            id: "netdata",
+            name: "Netdata",
+            category: "app",
+            description: "Detailed live charts of everything on the server (per-second), with alerts. Uses a bit more memory than Glances.",
+            memory_gb: 0.4,
+            ports: vec![p(19999, "tcp")],
+            inputs: vec![],
+            connect: "Open http://192.168.1.50:19999. You can skip the sign-in it offers.",
+            compose: r###"name: netdata
+services:
+  netdata:
+    image: netdata/netdata:stable
+    container_name: netdata
+    pid: host
+    cap_add:
+      - SYS_PTRACE
+      - SYS_ADMIN
+    security_opt:
+      - apparmor:unconfined
+    ports:
+      - "19999:19999"
+    volumes:
+      - ./config:/etc/netdata
+      - ./lib:/var/lib/netdata
+      - ./cache:/var/cache/netdata
+      - /etc/passwd:/host/etc/passwd:ro
+      - /etc/group:/host/etc/group:ro
+      - /etc/os-release:/host/etc/os-release:ro
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    mem_limit: 1g
+    restart: unless-stopped
+    labels:
+      homelab.name: "Netdata"
+      homelab.url: "http://192.168.1.50:19999"
+      homelab.backup: "/etc/netdata"
+"###,
+        },
+        Template {
+            id: "wg-easy",
+            name: "WireGuard (wg-easy)",
+            category: "app",
+            description: "Your own VPN: reach your homelab (and browse safely) from anywhere. Make a QR code per phone or laptop.",
+            memory_gb: 0.1,
+            ports: vec![p(51820, "udp"), p(51821, "tcp")],
+            inputs: vec![],
+            connect: "Open http://192.168.1.50:51821 and create the admin account. Set the host to your public address (and forward UDP port 51820 on your router), then add a client and scan its QR code in the WireGuard app.",
+            compose: r###"name: wg-easy
+services:
+  wg-easy:
+    image: ghcr.io/wg-easy/wg-easy:15
+    container_name: wg-easy
+    environment:
+      INSECURE: "true"
+    ports:
+      - "51820:51820/udp"
+      - "51821:51821/tcp"
+    volumes:
+      - ./data:/etc/wireguard
+      - /lib/modules:/lib/modules:ro
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    sysctls:
+      - net.ipv4.ip_forward=1
+      - net.ipv4.conf.all.src_valid_mark=1
+    mem_limit: 256m
+    restart: unless-stopped
+    labels:
+      homelab.name: "WireGuard"
+      homelab.url: "http://192.168.1.50:51821"
+      homelab.backup: "/etc/wireguard"
+"###,
+        },
+        Template {
+            id: "npm",
+            name: "Nginx Proxy Manager",
+            category: "app",
+            description: "Give your servers nice addresses like jellyfin.yourdomain.com with free HTTPS certificates. Uses ports 80 and 443.",
+            memory_gb: 0.2,
+            ports: vec![p(80, "tcp"), p(443, "tcp"), p(81, "tcp")],
+            inputs: vec![],
+            connect: "Open http://192.168.1.50:81 and create the admin account. Point your domain at your home IP, forward ports 80 and 443 to this server, then add a proxy host per server.",
+            compose: r###"name: npm
+services:
+  npm:
+    image: jc21/nginx-proxy-manager:latest
+    container_name: npm
+    environment:
+      TZ: Europe/London
+    ports:
+      - "80:80"
+      - "443:443"
+      - "81:81"
+    volumes:
+      - ./data:/data
+      - ./letsencrypt:/etc/letsencrypt
+    mem_limit: 512m
+    restart: unless-stopped
+    labels:
+      homelab.name: "Nginx Proxy Manager"
+      homelab.url: "http://192.168.1.50:81"
+      homelab.backup: "/data /etc/letsencrypt"
+"###,
+        },
+        Template {
+            id: "duplicati",
+            name: "Duplicati",
+            category: "app",
+            description: "Encrypted backups of your folders to the cloud (Google Drive, OneDrive, Backblaze, another server…) on a schedule.",
+            memory_gb: 0.3,
+            ports: vec![p(8200, "tcp")],
+            inputs: vec![
+                input("ENCRYPTION_KEY", "Settings encryption key", "password", "", false, "Protects Duplicati's saved settings. Keep it somewhere safe."),
+                input("WEB_PASSWORD", "Web page password", "password", "", false, "To log in to Duplicati's page."),
+            ],
+            connect: "Open http://192.168.1.50:8200 and log in. Your homelab folders are at /source/opt/homelab and your home folder at /source/home.",
+            compose: r###"name: duplicati
+services:
+  duplicati:
+    image: lscr.io/linuxserver/duplicati:latest
+    container_name: duplicati
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Europe/London
+      SETTINGS_ENCRYPTION_KEY: "${ENCRYPTION_KEY}"
+      DUPLICATI__WEBSERVICE_PASSWORD: "${WEB_PASSWORD}"
+    ports:
+      - "8200:8200"
+    volumes:
+      - ./config:/config
+      - /opt/homelab:/source/opt/homelab:ro
+      - /home:/source/home:ro
+    mem_limit: 1g
+    restart: unless-stopped
+    labels:
+      homelab.name: "Duplicati"
+      homelab.url: "http://192.168.1.50:8200"
+      homelab.backup: "/config"
+"###,
+        },
+        Template {
+            id: "heimdall",
+            name: "Heimdall",
+            category: "app",
+            description: "A simple start page with a tile for each of your apps.",
+            memory_gb: 0.1,
+            ports: vec![p(8091, "tcp")],
+            inputs: vec![],
+            connect: "Open http://192.168.1.50:8091 and add an application tile for each server.",
+            compose: r###"name: heimdall
+services:
+  heimdall:
+    image: lscr.io/linuxserver/heimdall:latest
+    container_name: heimdall
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Europe/London
+    ports:
+      - "8091:80"
+    volumes:
+      - ./config:/config
+    mem_limit: 256m
+    restart: unless-stopped
+    labels:
+      homelab.name: "Heimdall"
+      homelab.url: "http://192.168.1.50:8091"
+      homelab.backup: "/config"
+"###,
+        },
+        Template {
+            id: "dashy",
+            name: "Dashy",
+            category: "app",
+            description: "A good-looking, very customisable dashboard for your homelab, with status checks.",
+            memory_gb: 0.3,
+            ports: vec![p(4000, "tcp")],
+            inputs: vec![],
+            connect: "Open http://192.168.1.50:4000 and use the edit button to add your servers.",
+            compose: r###"name: dashy
+services:
+  dashy:
+    image: lissy93/dashy:latest
+    container_name: dashy
+    environment:
+      NODE_ENV: production
+    ports:
+      - "4000:8080"
+    volumes:
+      - ./user-data:/app/user-data
+    mem_limit: 512m
+    restart: unless-stopped
+    labels:
+      homelab.name: "Dashy"
+      homelab.url: "http://192.168.1.50:4000"
+      homelab.backup: "/app/user-data"
+"###,
+        },
+        Template {
+            id: "searxng",
+            name: "SearXNG",
+            category: "app",
+            description: "Your own private search engine: searches Google, Bing and others for you, without tracking.",
+            memory_gb: 0.2,
+            ports: vec![p(8089, "tcp")],
+            inputs: vec![],
+            connect: "Open http://192.168.1.50:8089. To make it your browser's search engine, right-click the address bar on that page (Chrome) or use the + in the search box (Firefox).",
+            compose: r###"name: searxng
+services:
+  searxng:
+    image: searxng/searxng:latest
+    container_name: searxng
+    environment:
+      SEARXNG_BASE_URL: "http://192.168.1.50:8089/"
+    ports:
+      - "8089:8080"
+    volumes:
+      - ./config:/etc/searxng
+    mem_limit: 512m
+    restart: unless-stopped
+    labels:
+      homelab.name: "SearXNG"
+      homelab.url: "http://192.168.1.50:8089"
+      homelab.backup: "/etc/searxng"
+"###,
+        },
+        Template {
+            id: "wallos",
+            name: "Wallos",
+            category: "app",
+            description: "Keeps track of your subscriptions (Netflix, Spotify…) and what they cost each month, with reminders.",
+            memory_gb: 0.1,
+            ports: vec![p(8282, "tcp")],
+            inputs: vec![],
+            connect: "Open http://192.168.1.50:8282 and create your account.",
+            compose: r###"name: wallos
+services:
+  wallos:
+    image: bellamy/wallos:latest
+    container_name: wallos
+    environment:
+      TZ: Europe/London
+    ports:
+      - "8282:80"
+    volumes:
+      - ./db:/var/www/html/db
+      - ./logos:/var/www/html/images/uploads/logos
+    mem_limit: 256m
+    restart: unless-stopped
+    labels:
+      homelab.name: "Wallos"
+      homelab.url: "http://192.168.1.50:8282"
+      homelab.backup: "/var/www/html/db /var/www/html/images/uploads/logos"
+"###,
+        },
+        Template {
+            id: "ollama",
+            name: "Ollama + Open WebUI",
+            category: "app",
+            description: "Your own ChatGPT-style AI that runs on the server, private. Slow without a good graphics card; small models (1–3B) work on a CPU.",
+            memory_gb: 4.0,
+            ports: vec![p(3002, "tcp")],
+            inputs: vec![],
+            connect: "Open http://192.168.1.50:3002 and create the admin account. Then Settings → Models → download a small model such as llama3.2:1b or qwen2.5:1.5b to start.",
+            compose: r###"name: ollama
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    volumes:
+      - ./ollama:/root/.ollama
+    mem_limit: 6g
+    restart: unless-stopped
+    labels:
+      homelab.backup: "skip"
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: open-webui
+    depends_on:
+      - ollama
+    environment:
+      OLLAMA_BASE_URL: "http://ollama:11434"
+    ports:
+      - "3002:8080"
+    volumes:
+      - ./webui:/app/backend/data
+    mem_limit: 2g
+    restart: unless-stopped
+    labels:
+      homelab.name: "Open WebUI (AI chat)"
+      homelab.url: "http://192.168.1.50:3002"
+      homelab.backup: "/app/backend/data"
+"###,
+        },
+        Template {
+            id: "node-red",
+            name: "Node-RED",
+            category: "app",
+            description: "Connect things together with drag-and-drop flows: smart home, alerts, little automations.",
+            memory_gb: 0.2,
+            ports: vec![p(1880, "tcp")],
+            inputs: vec![],
+            connect: "Open http://192.168.1.50:1880 and start dragging nodes in.",
+            compose: r###"name: node-red
+services:
+  node-red:
+    image: nodered/node-red:latest
+    container_name: node-red
+    user: "1000:1000"
+    environment:
+      TZ: Europe/London
+    ports:
+      - "1880:1880"
+    volumes:
+      - ./data:/data
+    mem_limit: 512m
+    restart: unless-stopped
+    labels:
+      homelab.name: "Node-RED"
+      homelab.url: "http://192.168.1.50:1880"
+      homelab.backup: "/data"
+"###,
+        },
+        Template {
+            id: "gotify",
+            name: "Gotify",
+            category: "app",
+            description: "Send yourself push notifications from scripts and apps, with an Android app.",
+            memory_gb: 0.05,
+            ports: vec![p(8098, "tcp")],
+            inputs: vec![input("ADMIN_PASSWORD", "Admin password", "password", "", false, "For the user admin.")],
+            connect: "Open http://192.168.1.50:8098 and log in as admin.",
+            compose: r###"name: gotify
+services:
+  gotify:
+    image: gotify/server:latest
+    container_name: gotify
+    environment:
+      GOTIFY_DEFAULTUSER_PASS: "${ADMIN_PASSWORD}"
+      TZ: Europe/London
+    ports:
+      - "8098:80"
+    volumes:
+      - ./data:/app/data
+    mem_limit: 256m
+    restart: unless-stopped
+    labels:
+      homelab.name: "Gotify"
+      homelab.url: "http://192.168.1.50:8098"
+      homelab.backup: "/app/data"
+"###,
+        },
+        Template {
+            id: "vikunja",
+            name: "Vikunja",
+            category: "app",
+            description: "To-do lists and projects (like Todoist or Trello), shared with family if you want.",
+            memory_gb: 0.1,
+            ports: vec![p(3456, "tcp")],
+            inputs: vec![],
+            connect: "Open http://192.168.1.50:3456 and register the first account.",
+            compose: r###"name: vikunja
+services:
+  vikunja:
+    image: vikunja/vikunja:latest
+    container_name: vikunja
+    user: "1000:1000"
+    environment:
+      VIKUNJA_SERVICE_PUBLICURL: "http://192.168.1.50:3456/"
+      VIKUNJA_DATABASE_PATH: /db/vikunja.db
+      VIKUNJA_SERVICE_TIMEZONE: Europe/London
+    ports:
+      - "3456:3456"
+    volumes:
+      - ./files:/app/vikunja/files
+      - ./db:/db
+    mem_limit: 256m
+    restart: unless-stopped
+    labels:
+      homelab.name: "Vikunja"
+      homelab.url: "http://192.168.1.50:3456"
+      homelab.backup: "/app/vikunja/files /db"
+"###,
+        },
+        // ------------------------------------------------------------ voice and more games (0.8.4)
+        Template {
+            id: "mumble",
+            name: "Mumble",
+            category: "game",
+            description: "Low-latency voice chat for gaming, like a private TeamSpeak. Very light.",
+            memory_gb: 0.1,
+            ports: vec![p(64738, "tcp"), p(64738, "udp")],
+            inputs: vec![input("SERVER_PASSWORD", "Server password", "password", "", true, "Leave empty for no password.")],
+            connect: "In the Mumble app: Add New → address 192.168.1.50, port 64738. The SuperUser password is in this server's Logs tab.",
+            compose: r###"name: mumble
+services:
+  mumble:
+    image: mumblevoip/mumble-server:latest
+    container_name: mumble
+    environment:
+      MUMBLE_CONFIG_SERVERPASSWORD: "${SERVER_PASSWORD}"
+    ports:
+      - "64738:64738"
+      - "64738:64738/udp"
+    volumes:
+      - ./data:/data
+    mem_limit: 256m
+    restart: unless-stopped
+    labels:
+      homelab.name: "Mumble"
+      homelab.backup: "/data"
+"###,
+        },
+        Template {
+            id: "teamspeak",
+            name: "TeamSpeak 3",
+            category: "game",
+            description: "Classic voice chat server for gaming groups (free licence: up to 32 people).",
+            memory_gb: 0.1,
+            ports: vec![p(9987, "udp"), p(30033, "tcp")],
+            inputs: vec![],
+            connect: "In TeamSpeak: Connections → Connect → 192.168.1.50. The first time, use the privilege key from this server's Logs tab (search for \"token=\") to become admin.",
+            compose: r###"name: teamspeak
+services:
+  teamspeak:
+    image: teamspeak:latest
+    container_name: teamspeak
+    environment:
+      TS3SERVER_LICENSE: accept
+    ports:
+      - "9987:9987/udp"
+      - "30033:30033"
+    volumes:
+      - ./data:/var/ts3server
+    mem_limit: 256m
+    restart: unless-stopped
+    labels:
+      homelab.name: "TeamSpeak"
+      homelab.backup: "/var/ts3server"
+"###,
+        },
+        Template {
+            id: "luanti",
+            name: "Luanti (Minetest)",
+            category: "game",
+            description: "Free, open-source block-building game like Minecraft, with lots of games and mods. Very light.",
+            memory_gb: 0.3,
+            ports: vec![p(30000, "udp")],
+            inputs: vec![],
+            connect: "In Luanti: Join Game → address 192.168.1.50, port 30000, pick a name and password, then Register.",
+            compose: r###"name: luanti
+services:
+  luanti:
+    image: lscr.io/linuxserver/luanti:latest
+    container_name: luanti
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Europe/London
+      CLI_ARGS: "--gameid minetest"
+    ports:
+      - "30000:30000/udp"
+    volumes:
+      - ./data:/config/.minetest
+    mem_limit: 1g
+    restart: unless-stopped
+    labels:
+      homelab.name: "Luanti"
+      homelab.backup: "/config/.minetest"
+"###,
+        },
+    ];
+    all.extend(more_games());
+    all
+}
+
+/// A game server run with LinuxGSM's official Docker image
+/// (gameservermanagers/gameserver:<short name>, https://linuxgsm.com). One image
+/// that installs and updates the game through SteamCMD on first start.
+#[allow(clippy::too_many_arguments)]
+fn lgsm(id: &'static str, name: &'static str, short: &str, description: &'static str, memory_gb: f32, mem_limit: u32, ports: Vec<Port>, connect: &str) -> Template {
+    let compose = format!(
+        "name: {id}\n\
+         services:\n  {id}:\n    image: gameservermanagers/gameserver:{short}\n    container_name: {id}\n\
+         \x20   network_mode: host          # game servers need many ports; LinuxGSM's own setup\n\
+         \x20   volumes:\n      - ./data:/data\n    mem_limit: {mem_limit}g\n    stop_grace_period: 1m\n    restart: unless-stopped\n\
+         \x20   labels:\n      homelab.name: \"{name}\"\n      homelab.backup: \"skip\"   # the game files are many GB\n"
+    );
+    Template {
+        id,
+        name,
+        category: "game",
+        description,
+        memory_gb,
+        ports,
+        inputs: vec![],
+        connect: leak(format!(
+            "{connect} The first start downloads the game (often 10–30 minutes): watch the Logs tab. Settings and saves are in /opt/homelab/{id}/data (not in nightly backups: the game files are too big)."
+        )),
+        compose: leak(compose),
+    }
+}
+
+/// More games (0.8.4): LinuxGSM for Steam games, plus a few with their own images.
+fn more_games() -> Vec<Template> {
+    let src = |game: &str| format!("In {game}: open the console (~) and type  connect 192.168.1.50:27015  (or find it in the LAN tab of the server browser).");
+    let mut v = vec![
+        lgsm("gmod", "Garry's Mod", "gmod", "The sandbox physics game: build, mess about, or run game modes like Prop Hunt and TTT.", 2.0, 4, vec![p(27015, "udp"), p(27015, "tcp")], &src("Garry's Mod")),
+        lgsm("tf2", "Team Fortress 2", "tf2", "Valve's classic class-based team shooter, with your own rules and maps.", 1.5, 3, vec![p(27015, "udp"), p(27015, "tcp")], &src("Team Fortress 2")),
+        lgsm("l4d2", "Left 4 Dead 2", "l4d2", "Four-player co-op zombie shooter. Great with mods and custom campaigns.", 1.5, 3, vec![p(27015, "udp"), p(27015, "tcp")], &src("Left 4 Dead 2")),
+        lgsm("l4d", "Left 4 Dead", "l4d", "The original four-player co-op zombie shooter.", 1.0, 2, vec![p(27015, "udp"), p(27015, "tcp")], &src("Left 4 Dead")),
+        lgsm("css", "Counter-Strike: Source", "css", "Classic Counter-Strike on the Source engine. Light and fun for LAN nights.", 1.0, 2, vec![p(27015, "udp"), p(27015, "tcp")], &src("Counter-Strike: Source")),
+        lgsm("cs16", "Counter-Strike 1.6", "cs", "The original Counter-Strike. Runs on almost anything.", 0.5, 1, vec![p(27015, "udp"), p(27015, "tcp")], &src("Counter-Strike 1.6")),
+        lgsm("hl2dm", "Half-Life 2: Deathmatch", "hl2dm", "Gravity-gun deathmatch from Half-Life 2.", 0.5, 2, vec![p(27015, "udp"), p(27015, "tcp")], &src("Half-Life 2: Deathmatch")),
+        lgsm("dods", "Day of Defeat: Source", "dods", "World War II team shooter on the Source engine.", 1.0, 2, vec![p(27015, "udp"), p(27015, "tcp")], &src("Day of Defeat: Source")),
+        lgsm("bmdm", "Black Mesa: Deathmatch", "bmdm", "Deathmatch in the Half-Life remake Black Mesa.", 1.0, 2, vec![p(27015, "udp"), p(27015, "tcp")], &src("Black Mesa")),
+        lgsm("nmrih", "No More Room in Hell", "nmrih", "Free co-op zombie survival for up to 8 players.", 1.0, 2, vec![p(27015, "udp"), p(27015, "tcp")], &src("No More Room in Hell")),
+        lgsm("zps", "Zombie Panic! Source", "zps", "Free survivors-versus-zombies multiplayer.", 1.0, 2, vec![p(27015, "udp"), p(27015, "tcp")], &src("Zombie Panic! Source")),
+        lgsm("fof", "Fistful of Frags", "fof", "Free Wild West shooter.", 0.5, 2, vec![p(27015, "udp"), p(27015, "tcp")], &src("Fistful of Frags")),
+        lgsm("sven", "Sven Co-op", "sven", "Free co-op Half-Life: play the campaign together.", 0.5, 2, vec![p(27015, "udp"), p(27015, "tcp")], &src("Sven Co-op")),
+        lgsm("doi", "Day of Infamy", "doi", "Tactical World War II shooter (from the Insurgency team).", 1.5, 3, vec![p(27015, "udp"), p(27015, "tcp")], &src("Day of Infamy")),
+        lgsm("sandstorm", "Insurgency: Sandstorm", "inss", "Tense, realistic team shooter. Co-op against bots works well on a home server.", 3.0, 5, vec![p(27102, "udp"), p(27131, "udp")], "In Insurgency: Sandstorm: open the console (~) and type  open 192.168.1.50:27102"),
+        lgsm("squad", "Squad", "squad", "Large-scale military teamwork shooter. Heavy: needs a strong server for many players.", 6.0, 10, vec![p(7787, "udp"), p(27165, "udp")], "In Squad: Server Browser → turn on \"Show empty\" and search for your server name (set in /opt/homelab/squad/data/serverfiles/SquadGame/ServerConfig/Server.cfg)."),
+        lgsm("mordhau", "Mordhau", "mh", "Brutal medieval sword-fighting multiplayer.", 3.0, 5, vec![p(7777, "udp"), p(27015, "udp")], "In Mordhau: open the console (~) and type  open 192.168.1.50:7777"),
+        lgsm("pavlov", "Pavlov VR", "pvr", "VR shooter (Counter-Strike-like modes, TTT and more).", 2.0, 4, vec![p(7777, "udp"), p(7778, "udp")], "In Pavlov: Server List → it appears under your server name (LAN players can filter by name)."),
+        lgsm("kf2", "Killing Floor 2", "kf2", "Six-player co-op horde shooter.", 2.0, 4, vec![p(7777, "udp"), p(27015, "udp"), p(20560, "udp")], "In Killing Floor 2: open the console (~ or F3) and type  open 192.168.1.50"),
+        lgsm("unturned", "Unturned", "unt", "Free zombie survival with crafting and bases.", 1.5, 3, vec![p(27015, "udp"), p(27016, "udp")], "In Unturned: Play → Servers → Connect, then enter 192.168.1.50 and port 27015."),
+        lgsm("barotrauma", "Barotrauma", "bt", "Co-op submarine survival under an alien ocean. Chaotic and great with friends.", 1.0, 2, vec![p(27015, "udp"), p(27016, "udp")], "In Barotrauma: Join Server → Direct join → 192.168.1.50:27015."),
+        lgsm("ark", "ARK: Survival Evolved", "ark", "Dinosaur survival. Very heavy: needs about 8 GB of memory and a lot of disk.", 8.0, 12, vec![p(7777, "udp"), p(7778, "udp"), p(27015, "udp")], "In ARK: Join ARK → Filter: Unofficial, Show password protected → search your server name. Or in Steam: View → Game Servers → Favourites → add 192.168.1.50:27015."),
+        lgsm("dst", "Don't Starve Together", "dst", "Co-op survival in a strange, dark world. Needs a free server token from Klei.", 1.5, 3, vec![p(10999, "udp")], "Get a server token: in the game, Account → Game Servers → Add New Server, copy the token, and save it as /opt/homelab/dst/data/.klei/DoNotStarveTogether/Cluster_1/cluster_token.txt, then restart. Then find it in Browse Games under your server name."),
+        lgsm("hurtworld", "Hurtworld", "hw", "Hardcore survival with vehicles and base raiding.", 2.0, 3, vec![p(12871, "udp"), p(12881, "udp")], "In Hurtworld: press F1 for the console and type  connect 192.168.1.50:12871"),
+        lgsm("eco", "Eco", "eco", "Build a civilisation together without wrecking the planet. Players share an economy and laws.", 4.0, 6, vec![p(3000, "udp"), p(3001, "tcp")], "In Eco: New Game → Join → Direct connect: 192.168.1.50:3000."),
+        lgsm("avorion", "Avorion", "av", "Co-op space sandbox: build ships block by block, trade and fight.", 2.0, 4, vec![p(27000, "udp"), p(27000, "tcp"), p(27003, "udp"), p(27020, "udp"), p(27021, "udp")], "In Avorion: Multiplayer → Find Games → LAN, or Direct join 192.168.1.50:27000."),
+        lgsm("quakelive", "Quake Live", "ql", "Fast arena shooter (free with Steam).", 0.5, 1, vec![p(27960, "udp")], "In Quake Live: open the console (~) and type  connect 192.168.1.50:27960"),
+        lgsm("vintagestory", "Vintage Story", "vints", "Deep, slower-paced survival sandbox (a bit like Minecraft, but tougher). Needs a game licence per player.", 2.0, 4, vec![p(42420, "tcp"), p(42420, "udp")], "In Vintage Story: Multiplayer → Add server → 192.168.1.50:42420."),
+        lgsm("mta", "Multi Theft Auto", "mta", "Online multiplayer for GTA: San Andreas (racing, freeroam, roleplay).", 1.0, 2, vec![p(22003, "udp"), p(22005, "tcp"), p(22126, "udp")], "In Multi Theft Auto: Quick Connect → 192.168.1.50, port 22003."),
+        lgsm("jc2mp", "Just Cause 2 Multiplayer", "jc2", "Chaotic online free-roam in Just Cause 2.", 1.0, 2, vec![p(7777, "udp")], "In JC2-MP: Server browser → Favourites → add 192.168.1.50:7777."),
+        lgsm("warfork", "Warfork", "wf", "Free, fast arena shooter.", 0.5, 1, vec![p(44400, "udp")], "In Warfork: open the console and type  connect 192.168.1.50:44400"),
+    ];
+    v.extend(standalone_games());
+    v
+}
+
+/// Games with their own Docker images.
+fn standalone_games() -> Vec<Template> {
+    vec![
+        Template {
+            id: "vanilla",
+            name: "Minecraft (Vanilla)",
+            category: "game",
+            description: "Plain Minecraft Java, exactly like single-player. Latest version.",
+            memory_gb: 3.0,
+            ports: vec![p(25569, "tcp")],
+            inputs: vec![
+                input("MOTD", "Message of the day", "text", "Homelab Minecraft", false, ""),
+                input("MAX_PLAYERS", "Max players", "number", "10", false, "1 to 100."),
+                input("SEED", "World seed", "text", "", true, "Leave empty for a random world."),
+            ],
+            connect: "In Minecraft (latest version): Multiplayer → Add Server → 192.168.1.50:25569.",
+            compose: r###"name: vanilla
+services:
+  vanilla:
+    image: itzg/minecraft-server:latest
+    container_name: vanilla
+    environment:
+      EULA: "TRUE"
+      TYPE: VANILLA
+      VERSION: LATEST
+      MEMORY: 2G
+      MOTD: "${MOTD}"
+      MAX_PLAYERS: "${MAX_PLAYERS}"
+      SEED: "${SEED}"
+      TZ: Europe/London
+    ports:
+      - "25569:25565"
+    volumes:
+      - ./data:/data
+    mem_limit: 3g
+    stop_grace_period: 2m
+    tty: true
+    stdin_open: true
+    restart: unless-stopped
+    labels:
+      homelab.name: "Minecraft (Vanilla)"
+      homelab.backup: "/data"
+"###,
+        },
+        Template {
+            id: "fabric",
+            name: "Minecraft (Fabric)",
+            category: "game",
+            description: "Minecraft with the Fabric mod loader: lots of light mods and great speed-up mods (add Lithium and FerriteCore in its Mods tab). Players need Fabric too.",
+            memory_gb: 4.0,
+            ports: vec![p(25570, "tcp")],
+            inputs: vec![
+                input("MOTD", "Message of the day", "text", "Homelab Fabric", false, ""),
+                input("MAX_PLAYERS", "Max players", "number", "10", false, "1 to 100."),
+                input("SEED", "World seed", "text", "", true, "Leave empty for a random world."),
+            ],
+            connect: "Players install Fabric for the same Minecraft version (or use the Modrinth App), then Multiplayer → Add Server → 192.168.1.50:25570. Add mods in this server's Mods tab (search, then Install), then restart.",
+            compose: r###"name: fabric
+services:
+  fabric:
+    image: itzg/minecraft-server:latest
+    container_name: fabric
+    environment:
+      EULA: "TRUE"
+      TYPE: FABRIC
+      VERSION: LATEST
+      MEMORY: 3G
+      MOTD: "${MOTD}"
+      MAX_PLAYERS: "${MAX_PLAYERS}"
+      SEED: "${SEED}"
+      TZ: Europe/London
+    ports:
+      - "25570:25565"
+    volumes:
+      - ./data:/data
+    mem_limit: 4g
+    stop_grace_period: 2m
+    tty: true
+    stdin_open: true
+    restart: unless-stopped
+    labels:
+      homelab.name: "Minecraft (Fabric)"
+      homelab.backup: "/data"
+"###,
+        },
+        Template {
+            id: "forge",
+            name: "Minecraft (Forge)",
+            category: "game",
+            description: "Minecraft with the Forge mod loader, for the many big mods that use it. Players need Forge too.",
+            memory_gb: 5.0,
+            ports: vec![p(25571, "tcp")],
+            inputs: vec![
+                input("MOTD", "Message of the day", "text", "Homelab Forge", false, ""),
+                input("MAX_PLAYERS", "Max players", "number", "10", false, "1 to 100."),
+                input("SEED", "World seed", "text", "", true, "Leave empty for a random world."),
+            ],
+            connect: "Players install Forge for the same Minecraft version, then Multiplayer → Add Server → 192.168.1.50:25571. Add mods in this server's Mods tab, then restart.",
+            compose: r###"name: forge
+services:
+  forge:
+    image: itzg/minecraft-server:latest
+    container_name: forge
+    environment:
+      EULA: "TRUE"
+      TYPE: FORGE
+      VERSION: LATEST
+      MEMORY: 4G
+      MOTD: "${MOTD}"
+      MAX_PLAYERS: "${MAX_PLAYERS}"
+      SEED: "${SEED}"
+      TZ: Europe/London
+    ports:
+      - "25571:25565"
+    volumes:
+      - ./data:/data
+    mem_limit: 5g
+    stop_grace_period: 2m
+    tty: true
+    stdin_open: true
+    restart: unless-stopped
+    labels:
+      homelab.name: "Minecraft (Forge)"
+      homelab.backup: "/data"
+"###,
+        },
+        Template {
+            id: "tshock",
+            name: "Terraria (TShock)",
+            category: "game",
+            description: "Vanilla Terraria with TShock: admin commands, permissions and plugins. Players use normal Terraria.",
+            memory_gb: 1.0,
+            ports: vec![p(7779, "tcp")],
+            inputs: vec![],
+            connect: "In Terraria: Multiplayer → Join via IP → 192.168.1.50, port 7779. The first time, the Logs tab shows a setup code: join and type /setup <code> to become admin.",
+            compose: r###"name: tshock
+services:
+  tshock:
+    image: ryshe/terraria:latest
+    container_name: tshock
+    command: ["-world", "/root/.local/share/Terraria/Worlds/world.wld", "-autocreate", "2"]
+    ports:
+      - "7779:7777"
+    volumes:
+      - ./worlds:/root/.local/share/Terraria/Worlds
+    mem_limit: 2g
+    tty: true
+    stdin_open: true
+    restart: unless-stopped
+    labels:
+      homelab.name: "Terraria (TShock)"
+      homelab.backup: "/root/.local/share/Terraria/Worlds"
+"###,
+        },
+        Template {
+            id: "openttd",
+            name: "OpenTTD",
+            category: "game",
+            description: "Free transport tycoon game: build railways, roads and shipping together. Tiny and runs on anything.",
+            memory_gb: 0.2,
+            ports: vec![p(3979, "tcp"), p(3979, "udp")],
+            inputs: vec![],
+            connect: "In OpenTTD: Multiplayer → Add Server → 192.168.1.50:3979.",
+            compose: r###"name: openttd
+services:
+  openttd:
+    image: bateau/openttd:latest
+    container_name: openttd
+    environment:
+      loadgame: "last-autosave"
+    ports:
+      - "3979:3979/tcp"
+      - "3979:3979/udp"
+    volumes:
+      - ./data:/home/openttd/.local/share/openttd
+    mem_limit: 512m
+    restart: unless-stopped
+    labels:
+      homelab.name: "OpenTTD"
+      homelab.backup: "/home/openttd/.local/share/openttd"
+"###,
+        },
+        Template {
+            id: "veloren",
+            name: "Veloren",
+            category: "game",
+            description: "Free, open-source multiplayer voxel RPG: explore, fight and craft together.",
+            memory_gb: 2.0,
+            ports: vec![p(14004, "tcp")],
+            inputs: vec![],
+            connect: "In Veloren: Multiplayer → server address 192.168.1.50 (port 14004).",
+            compose: r###"name: veloren
+services:
+  veloren:
+    image: registry.gitlab.com/veloren/veloren/server-cli:weekly
+    container_name: veloren
+    environment:
+      RUST_BACKTRACE: "full"
+    ports:
+      - "14004:14004"
+    volumes:
+      - ./userdata:/opt/userdata
+    mem_limit: 4g
+    stdin_open: true
+    tty: true
+    restart: unless-stopped
+    labels:
+      homelab.name: "Veloren"
+      homelab.backup: "/opt/userdata"
+"###,
+        },
+        Template {
+            id: "sonsoftheforest",
+            name: "Sons of the Forest",
+            category: "game",
+            description: "Co-op survival horror on a cannibal island (up to 8 players). Runs the Windows server through Wine: heavy, about 8 GB.",
+            memory_gb: 8.0,
+            ports: vec![p(8766, "udp"), p(27016, "udp"), p(9700, "udp")],
+            inputs: vec![],
+            connect: "In Sons of the Forest: Multiplayer → Join → Dedicated, and find your server (or add 192.168.1.50:27016). Settings are in /opt/homelab/sonsoftheforest/game/userdata/dedicatedserver.cfg. The first start downloads the game: watch the Logs tab.",
+            compose: r###"name: sonsoftheforest
+services:
+  sonsoftheforest:
+    image: jammsen/sons-of-the-forest-dedicated-server:latest
+    container_name: sonsoftheforest
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      ALWAYS_UPDATE_ON_START: "true"
+      SKIP_NETWORK_ACCESSIBILITY_TEST: "true"
+    ports:
+      - "8766:8766/udp"
+      - "27016:27016/udp"
+      - "9700:9700/udp"
+    volumes:
+      - ./steamcmd:/steamcmd
+      - ./game:/sonsoftheforest
+      - ./winedata:/winedata
+    mem_limit: 12g
+    restart: unless-stopped
+    labels:
+      homelab.name: "Sons of the Forest"
+      homelab.backup: "skip"
+"###,
+        },
+        Template {
+            id: "reforger",
+            name: "Arma Reforger",
+            category: "game",
+            description: "Large-scale military sandbox (Conflict, Game Master and lots of workshop mods). Needs a strong server.",
+            memory_gb: 6.0,
+            ports: vec![p(2001, "udp"), p(17777, "udp")],
+            inputs: vec![],
+            connect: "In Arma Reforger: Multiplayer → Direct Join → 192.168.1.50:2001. The first start downloads the game: watch the Logs tab.",
+            compose: r###"name: reforger
+services:
+  reforger:
+    image: ghcr.io/acemod/arma-reforger:latest
+    container_name: reforger
+    environment:
+      SERVER_PUBLIC_ADDRESS: "192.168.1.50"
+      SERVER_PUBLIC_PORT: "2001"
+      GAME_NAME: "Homelab Arma Reforger"
+    ports:
+      - "2001:2001/udp"
+      - "17777:17777/udp"
+    volumes:
+      - ./configs:/reforger/Configs
+      - ./profile:/home/profile
+      - ./workshop:/reforger/workshop
+    mem_limit: 10g
+    restart: unless-stopped
+    labels:
+      homelab.name: "Arma Reforger"
+      homelab.backup: "/reforger/Configs /home/profile"
+"###,
+        },
     ]
 }
 
@@ -1487,7 +2614,10 @@ pub fn catalog_list() -> Vec<TemplateView> {
 /// Game servers whose files only exist for Intel/AMD (x86-64) processors (SteamCMD
 /// dedicated servers): they can't run on ARM servers like a Raspberry Pi.
 /// Anything else that turns out to lack an ARM version is caught when it starts.
-pub(crate) const X86_ONLY: &[&str] = &["valheim", "satisfactory", "zomboid", "enshrouded", "vrising", "corekeeper", "sevendays", "cs2"];
+pub(crate) const X86_ONLY: &[&str] = &["valheim", "satisfactory", "zomboid", "enshrouded", "vrising", "corekeeper", "sevendays", "cs2", "teamspeak",
+    // LinuxGSM (SteamCMD) and Wine-based servers
+    "gmod", "tf2", "l4d2", "l4d", "css", "cs16", "hl2dm", "dods", "bmdm", "nmrih", "zps", "fof", "sven", "doi", "sandstorm", "squad", "mordhau", "pavlov", "kf2", "unturned", "barotrauma", "ark", "dst", "hurtworld", "eco", "avorion", "quakelive", "vintagestory", "mta", "jc2mp", "warfork", "sonsoftheforest", "reforger",
+];
 
 /// A template as the Add server page sees it.
 #[derive(Serialize, Clone, Debug)]

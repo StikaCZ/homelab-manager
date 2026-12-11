@@ -1,8 +1,8 @@
 //! "Map" tab: see each game's world.
 //!
-//! - Minecraft: the world seed (asked live over RCON, or from server.properties)
-//!   and a link to Chunkbase's seed map, which draws biomes, villages,
-//!   strongholds and more for that seed.
+//! - Minecraft: a live map in the app (squaremap, see livemap.rs), plus the
+//!   world seed (asked live over RCON, or from server.properties) and a link to
+//!   Chunkbase's seed map, which draws biomes, villages, strongholds and more.
 //! - Rust: the map picture the server itself uploads to Facepunch when it starts
 //!   (found in its log), plus the seed and size and a link to RustMaps.
 //! - Terraria: the world's name and size, and how to view it (TEdit).
@@ -39,8 +39,40 @@ pub async fn game_map(id: String) -> Result<GameMap, String> {
         "minecraft" | "paper" | "modpack" => minecraft(&id).await,
         "rust" => rust().await,
         "terraria" => terraria().await,
-        _ => Err("No map for this server.".into()),
+        other => {
+            // Any other Minecraft server from the catalog (itzg image).
+            let dir = crate::docker::stack_dir(other).await?;
+            let n = ssh::run(format!("grep -c 'itzg/minecraft-server' {}/compose.yaml; true", crate::docker::sh_q(&dir))).await?;
+            if n.trim() == "0" {
+                return Err("No map for this server.".into());
+            }
+            minecraft(other).await
+        }
     }
+}
+
+/// Desktop app: show Chunkbase (which can't be embedded in a page) in its own
+/// app window. Only chunkbase.com tool pages; the window has no access to the app.
+#[cfg(feature = "desktop")]
+#[tauri::command]
+pub async fn open_map_window(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    use tauri::Manager;
+    if !url.starts_with("https://www.chunkbase.com/apps/") || url.len() > 300 {
+        return Err("Only Chunkbase maps can be opened here.".into());
+    }
+    let parsed: tauri::Url = url.parse().map_err(|_| "That address isn't valid.".to_string())?;
+    if let Some(w) = app.get_webview_window("seedmap") {
+        w.navigate(parsed).map_err(|e| e.to_string())?;
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    tauri::WebviewWindowBuilder::new(&app, "seedmap", tauri::WebviewUrl::External(parsed))
+        .title("Seed map (Chunkbase)")
+        .inner_size(1280.0, 860.0)
+        .build()
+        .map_err(|e| format!("Couldn't open the map window: {e}"))?;
+    Ok(())
 }
 
 /// "Seed: [-4172144997902289642]" -> "-4172144997902289642"

@@ -1,19 +1,26 @@
 // Shared by both versions: the desktop app (feature "desktop") and the web
 // version in Docker (feature "web", see web.rs and bin/web.rs).
+mod activity;
 mod adopt;
 mod alerts;
 mod appupdate;
 mod autoupdate;
+mod border;
 mod catalog;
 mod chunky;
 mod disk;
 mod docker;
+mod doctor;
+mod drives;
 mod game;
+mod gamemods;
+mod gamerules;
 mod gamewatch;
 mod health;
 mod history;
 mod ipban;
 mod jellyfin;
+mod livemap;
 mod maintenance;
 mod map;
 mod media;
@@ -30,6 +37,7 @@ mod settings;
 mod setup;
 mod ssh;
 mod stats;
+mod svchealth;
 mod statuspage;
 mod tmod;
 mod upnp;
@@ -111,6 +119,7 @@ pub fn run() {
             players::players_action,
             players::players_tool,
             map::game_map,
+            map::open_map_window,
             history::players_history,
             history::players_tracking_enable,
             history::join_notify_get,
@@ -158,6 +167,32 @@ pub fn run() {
             schedules::schedules_save,
             disk::disk_report,
             disk::disk_clean,
+            activity::log_sources,
+            activity::log_read,
+            doctor::mc_crash_check,
+            doctor::mc_memory,
+            doctor::mc_memory_set,
+            doctor::mc_lag,
+            doctor::mc_lag_profile,
+            doctor::mc_restart_status,
+            doctor::mc_restart_countdown,
+            doctor::mc_restart_cancel,
+            drives::drives_report,
+            drives::drive_prepare,
+            drives::mc_move_to,
+            drives::mc_move_cleanup,
+            svchealth::service_health,
+            gamemods::game_mods_list,
+            gamemods::game_mods_search,
+            gamemods::game_mods_add,
+            gamemods::game_mods_remove,
+            gamerules::game_rules,
+            gamerules::game_rule_set,
+            livemap::live_map_status,
+            livemap::live_map_setup,
+            livemap::live_map_render,
+            border::mc_border,
+            border::mc_border_set,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Homelab Manager");

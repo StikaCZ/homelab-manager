@@ -15,7 +15,7 @@ const SCRIPT_PATH: &str = "/opt/homelab/bin/homelab-chunky";
 const WANT: &str = "/opt/homelab/chunky-auto.want";
 const MARK: &str = "# homelab-manager chunky";
 /// The second line of chunky.py: an older copy on the server is replaced.
-const SCRIPT_STAMP: &str = "# homelab-manager chunky script 3";
+const SCRIPT_STAMP: &str = "# homelab-manager chunky script 6";
 /// The Distant Horizons job (see chunky.py).
 const DH_JOB: &str = "/opt/homelab/dh-pregen.json";
 
@@ -293,6 +293,17 @@ fn first_line(s: &str) -> String {
 
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn chunky_start(job: ChunkyStart) -> Result<String, String> {
+    // For the activity log (Logs tab → What the app did).
+    let log_svc = "minecraft".to_string();
+    let log_note = format!("Chunky started: {} {}, {} blocks out", job.world, job.shape, job.radius);
+    let r = chunky_start_inner(job).await;
+    if r.is_ok() {
+        crate::activity::log(&log_svc, &log_note).await;
+    }
+    r
+}
+
+async fn chunky_start_inner(job: ChunkyStart) -> Result<String, String> {
     let world = match job.world.as_str() {
         "overworld" | "the_nether" | "the_end" => format!("minecraft:{}", job.world),
         _ => return Err("Pick the Overworld, the Nether or the End.".into()),
@@ -328,6 +339,17 @@ pub async fn chunky_start(job: ChunkyStart) -> Result<String, String> {
 /// "pause", "continue" or "cancel".
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn chunky_action(action: String) -> Result<String, String> {
+    // For the activity log (Logs tab → What the app did).
+    let log_svc = "minecraft".to_string();
+    let log_note = format!("Chunky: {action}");
+    let r = chunky_action_inner(action).await;
+    if r.is_ok() {
+        crate::activity::log(&log_svc, &log_note).await;
+    }
+    r
+}
+
+async fn chunky_action_inner(action: String) -> Result<String, String> {
     let reply = match action.as_str() {
         "pause" => {
             set_want(false).await;
@@ -386,6 +408,17 @@ async fn install_script() -> Result<String, String> {
 /// Distant Horizons: build the far-away view for a big area (it waits for Chunky to finish).
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn dh_start(job: DhStart) -> Result<String, String> {
+    // For the activity log (Logs tab → What the app did).
+    let log_svc = "minecraft".to_string();
+    let log_note = format!("Distant Horizons far view started: {} blocks out", job.radius);
+    let r = dh_start_inner(job).await;
+    if r.is_ok() {
+        crate::activity::log(&log_svc, &log_note).await;
+    }
+    r
+}
+
+async fn dh_start_inner(job: DhStart) -> Result<String, String> {
     let world = match job.world.as_str() {
         "overworld" | "the_nether" | "the_end" => format!("minecraft:{}", job.world),
         _ => return Err("Pick the Overworld, the Nether or the End.".into()),
@@ -438,6 +471,17 @@ pub async fn dh_start(job: DhStart) -> Result<String, String> {
 
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn dh_stop() -> Result<String, String> {
+    // For the activity log (Logs tab → What the app did).
+    let log_svc = "minecraft".to_string();
+    let log_note = "Distant Horizons far view stopped".to_string();
+    let r = dh_stop_inner().await;
+    if r.is_ok() {
+        crate::activity::log(&log_svc, &log_note).await;
+    }
+    r
+}
+
+async fn dh_stop_inner() -> Result<String, String> {
     ssh::run(format!("[ -f {DH_JOB} ] && python3 -c \"import json;p='{DH_JOB}';j=json.load(open(p));j['want']=False;json.dump(j,open(p,'w'))\"; true")).await?;
     let _ = rcon(vec!["dh pregen stop".into()]).await;
     Ok("Stopped. The far-away view it already made stays.".into())

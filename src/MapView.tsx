@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { ExternalLink, Map as MapIcon, Maximize2, Minimize2, Minus, Plus, Scan } from "lucide-react";
+import { ExternalLink, Map as MapIcon, Maximize2, Minimize2, Minus, Plus, RefreshCw, Scan } from "lucide-react";
 import { api, copyText, errorText } from "./api";
-import type { GameMap, Service } from "./types";
+import * as modrinth from "./modrinth";
+import type { GameMap, LiveMap, Service } from "./types";
 
 /** Map tab: the world's seed and a seed map (Minecraft), the map picture (Rust), world info (Terraria). */
 export function MapView({ service }: { service: Service }) {
@@ -30,9 +31,10 @@ export function MapView({ service }: { service: Service }) {
   if (!m) return <div className="maint"><p className="subtle"><span className="spinner" /> Looking at the world…</p></div>;
 
   const facts: [string, string | null][] = [["World", m.world], ["Seed", m.seed], ["Size", m.size], ["Version", m.version]];
+  const minecraft = ["minecraft", "paper", "modpack"].includes(service.id) || service.image.includes("itzg/minecraft-server");
   return (
     <div className="maint map-view">
-      {m.image ? (
+      {minecraft ? <McMaps m={m} service={service} /> : m.image ? (
         <PanZoom src={m.image} alt={`${service.name} map`} />
       ) : (
         <div className="map-placeholder">{m.drawing ? <><span className="spinner" /> Drawing the map…</> : <MapIcon size={40} />}</div>
@@ -52,7 +54,7 @@ export function MapView({ service }: { service: Service }) {
           </div>
         ))}
       </dl>
-      {m.links.length > 0 && (
+      {m.links.length > 0 && !minecraft && (
         <div className="settings-actions">
           {m.links.map((l, i) => (
             <button key={l.url} className={`btn ${i === 0 ? "play" : "ghost"}`} onClick={() => api.openUrl(l.url)}>
@@ -62,6 +64,157 @@ export function MapView({ service }: { service: Service }) {
         </div>
       )}
       {m.note && <p className="small subtle">{m.note}</p>}
+    </div>
+  );
+}
+
+/** Minecraft: Chunkbase's seed map (opens in its own app window: Chunkbase can't be shown inside a page) or the live map. */
+function McMaps({ m, service }: { m: GameMap; service: Service }) {
+  const [view, setView] = useState<"seed" | "live">(() => (localStorage.getItem("hm-map-view") === "live" ? "live" : "seed"));
+  const [error, setError] = useState<string | null>(null);
+  const pick = (v: "seed" | "live") => {
+    setView(v);
+    localStorage.setItem("hm-map-view", v);
+  };
+  const open = (url: string) => api.openMapWindow(url).catch((e) => setError(errorText(e)));
+  return (
+    <>
+      <div className="map-switch" role="tablist">
+        <button role="tab" aria-selected={view === "seed"} className={`btn small ${view === "seed" ? "play" : "ghost"}`} onClick={() => pick("seed")}>Seed map (Chunkbase)</button>
+        <button role="tab" aria-selected={view === "live"} className={`btn small ${view === "live" ? "play" : "ghost"}`} onClick={() => pick("live")}>Live map</button>
+      </div>
+      {view === "seed" ? (
+        <div className="map-placeholder live-map-setup">
+          <MapIcon size={40} />
+          <strong>Seed map for {m.seed ?? "this world"}</strong>
+          <span className="small subtle">
+            Biomes, villages, strongholds, temples and more for your world's seed, from Chunkbase. It opens in its own window (Chunkbase doesn't allow being shown inside other pages). Things players built aren't on it, and modded biomes may differ.
+          </span>
+          {error && <div className="logs-error">{error}</div>}
+          {m.links.length > 0 ? (
+            <span className="install-row">
+              {m.links.map((l, i) => (
+                <button key={l.url} className={`btn ${i === 0 ? "play" : "ghost"}`} onClick={() => open(l.url)}>{l.label}</button>
+              ))}
+            </span>
+          ) : (
+            <span className="small subtle">The seed couldn't be read yet. Start the server and look again.</span>
+          )}
+        </div>
+      ) : (
+        <LiveMapPanel service={service} />
+      )}
+    </>
+  );
+}
+
+/** Minecraft: the live map (squaremap) right in the tab, or a button to set it up. */
+function LiveMapPanel({ service }: { service: Service }) {
+  const [st, setSt] = useState<LiveMap | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const [frameKey, setFrameKey] = useState(0);
+
+  async function load() {
+    try {
+      setSt(await api.liveMapStatus(service.id));
+      setError(null);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [service.id]);
+  // While the server restarts after setting up, look again until the map answers.
+  const waiting = !!st && st.port !== null && !st.answering;
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setInterval(load, 8000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting]);
+
+  async function run(key: string, work: () => Promise<string>) {
+    setBusy(key);
+    setError(null);
+    setNotice(null);
+    setConfirm(null);
+    try {
+      setNotice(await work());
+      await load();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** Installs squaremap for this server's loader and version, then publishes its port. */
+  const setup = () =>
+    run("setup", async () => {
+      const info = await api.mcInfo(service.id);
+      if (info.loader === "vanilla") throw "Vanilla Minecraft can't run the map mod. Use a Fabric, Paper or NeoForge server.";
+      if (!st?.installed) {
+        const v = await modrinth.latestVersion("squaremap", info.loader, info.gameVersion);
+        const f = v && modrinth.primaryFile(v);
+        if (!f) throw `squaremap isn't available for ${info.loader} ${info.gameVersion} yet.`;
+        await api.mcInstallUrl(service.id, f.url, f.filename, f.hashes.sha512);
+      }
+      return api.liveMapSetup(service.id);
+    });
+
+  // Desktop app: the server's LAN address. Web version: the address the page came from.
+  const host = typeof window !== "undefined" && window.location.protocol.startsWith("http") && !["localhost", "127.0.0.1", "tauri.localhost"].includes(window.location.hostname) ? window.location.hostname : st?.lanIp;
+  const url = st?.port && host ? `http://${host}:${st.port}/` : null;
+
+  return (
+    <div className="live-map">
+      {error && <div className="logs-error">{error}</div>}
+      {notice && !error && <div className="notice" onClick={() => setNotice(null)}>✓ {notice}</div>}
+      {!st && !error && <div className="map-placeholder"><span className="spinner" /> Checking the live map…</div>}
+      {st && st.port === null && (
+        <div className="map-placeholder live-map-setup">
+          <MapIcon size={40} />
+          <strong>Live map</strong>
+          <span className="small subtle">
+            See your world from above, like Google Maps, with players' positions live. It uses the free squaremap mod (light on CPU). Setting it up installs it and restarts {service.name} once.
+          </span>
+          {confirm === "setup" ? (
+            <button className="btn play" disabled={!!busy} onClick={setup}>{busy === "setup" ? <><span className="spinner" /> Setting up…</> : `Yes, set it up and restart ${service.name}`}</button>
+          ) : (
+            <button className="btn play" disabled={!!busy} onClick={() => setConfirm("setup")}>Set up the live map</button>
+          )}
+        </div>
+      )}
+      {st && st.port !== null && (
+        <>
+          {st.answering && url ? (
+            <iframe key={frameKey} className="live-map-frame" src={url} title={`${service.name} live map`} />
+          ) : (
+            <div className="map-placeholder">
+              {st.running ? <><span className="spinner" /> Waiting for the map to start… (it starts with the server)</> : `${service.name} is off. Start it to see the map.`}
+            </div>
+          )}
+          <div className="settings-actions">
+            <button className="btn ghost small" onClick={() => setFrameKey((k) => k + 1)} disabled={!st.answering}><RefreshCw size={13} /> Refresh</button>
+            {url && <button className="btn ghost small" onClick={() => api.openUrl(url)}>Open in browser <ExternalLink size={13} /></button>}
+            <button className="btn ghost small" disabled={!!busy || !st.answering} onClick={() => run("spawn", () => api.liveMapRender(service.id, "spawn"))} title="Draws land that's already been generated, 2,000 blocks around spawn">
+              {busy === "spawn" ? <span className="spinner" /> : null} Draw around spawn
+            </button>
+            {confirm === "all" ? (
+              <button className="btn small danger" disabled={!!busy} onClick={() => run("all", () => api.liveMapRender(service.id, "all"))}>Yes, draw everything (takes hours)</button>
+            ) : (
+              <button className="btn ghost small" disabled={!!busy || !st.answering} onClick={() => setConfirm("all")} title="Draws every chunk that exists. Best once Chunky has finished.">Draw the whole world…</button>
+            )}
+            <button className="btn ghost small" disabled={!!busy || !st.answering} onClick={() => run("cancel", () => api.liveMapRender(service.id, "cancel"))}>Stop drawing</button>
+          </div>
+          <p className="small subtle">New land is drawn by itself as people explore. Use the buttons to draw land that already existed. Players see the map too at {url ?? `port ${st.port}`}.</p>
+        </>
+      )}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# homelab-manager chunky script 3
+# homelab-manager chunky script 6
 """homelab-manager: pre-generate the Minecraft world only while nobody is playing.
 Runs every minute from cron while "Pause while people play" is on.
 
@@ -10,8 +10,14 @@ Runs every minute from cron while "Pause while people play" is on.
    you started in the app. It runs after Chunky is done, because the two share
    the world generator and Distant Horizons stalls while Chunky works. Distant
    Horizons can't pause, so it's stopped while people play and started again
-   afterwards (land it already made is skipped quickly)."""
-import fcntl, glob, json, os, re, signal, socket, struct, subprocess, sys
+   afterwards (land it already made is skipped quickly).
+3. Distant Horizons also turns every new chunk into far-view data, which takes
+   CPU from Chunky. So while a Chunky job has work to do (and nobody is online)
+   Distant Horizons is turned down to 1 thread, remembering the old number in
+   /opt/homelab/dh-threads-after-chunky; once Chunky is done, the old number is
+   put back. Each switch needs one quick Minecraft restart, only while nobody
+   is online; Chunky carries on by itself afterwards."""
+import datetime, fcntl, glob, json, os, re, signal, socket, struct, subprocess, sys
 
 # Never run long, and never two at once (it runs every minute).
 signal.alarm(50)
@@ -24,6 +30,21 @@ except OSError:
 DATA = "/opt/homelab/minecraft/data"
 WANT = "/opt/homelab/chunky-auto.want"
 DH = "/opt/homelab/dh-pregen.json"
+LOG = "/opt/homelab/logs/chunky.log"
+AFTER = "/opt/homelab/dh-threads-after-chunky"
+DH_CONFIG = DATA + "/config/DistantHorizons.toml"
+
+
+def log(msg):
+    """What it did, for the Logs tab (only changes are written, not every minute)."""
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        if os.path.exists(LOG) and os.path.getsize(LOG) > 1_000_000:
+            os.replace(LOG, LOG + ".1")
+        with open(LOG, "a") as f:
+            f.write(datetime.datetime.now().astimezone().isoformat(timespec="seconds") + " " + msg + "\n")
+    except OSError:
+        pass
 
 
 def read_want():
@@ -124,13 +145,55 @@ if want_chunky:
     if players > 0 and chunky_active:
         cmd("chunky pause")
         chunky_active = False
+        log("Chunky paused: %d player%s online" % (players, "" if players == 1 else "s"))
     elif players == 0 and not chunky_active:
         if unfinished():
             cmd("chunky continue")
             chunky_active = True
+            log("Chunky carrying on: nobody is online")
         else:
             open(WANT, "w").write("off\n")  # all done
             want_chunky = False
+            log("Chunky has finished every job")
+
+# --- Distant Horizons threads: 1 while Chunky works, the old number again afterwards.
+def dh_threads():
+    try:
+        m = re.search(r"(?m)^\s*numberOfThreads\s*=\s*(\d+)", open(DH_CONFIG).read())
+        return int(m.group(1)) if m else None
+    except OSError:
+        return None
+
+
+def set_dh_threads_and_restart(threads, why):
+    text = open(DH_CONFIG).read()
+    new = re.sub(r"(?m)^(\s*numberOfThreads\s*=\s*)\d+", lambda m: m.group(1) + str(threads), text)
+    with open(DH_CONFIG + ".tmp", "w") as f:
+        f.write(new)
+    os.replace(DH_CONFIG + ".tmp", DH_CONFIG)
+    log("%s: Distant Horizons set to %d thread%s, restarting Minecraft" % (why, threads, "" if threads == 1 else "s"))
+    cmd("save-all")
+    s.close()
+    # Detached, so this script's time limit doesn't stop the restart.
+    subprocess.Popen(["docker", "compose", "restart"], cwd="/opt/homelab/minecraft", start_new_session=True,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    sys.exit(0)
+
+
+if players == 0:
+    try:
+        if os.path.exists(AFTER) and not chunky_active and not unfinished():
+            old = max(1, min(8, int(open(AFTER).read().strip() or "2")))
+            os.remove(AFTER)
+            if dh_threads() not in (None, old):
+                set_dh_threads_and_restart(old, "Chunky finished")
+        elif want_chunky and (chunky_active or unfinished()) and not os.path.exists(AFTER):
+            now = dh_threads()
+            if now is not None and now > 1:
+                open(AFTER, "w").write("%d\n" % now)
+                set_dh_threads_and_restart(1, "Chunky has work to do")
+    except (OSError, ValueError) as e:
+        log("Couldn't change Distant Horizons' threads: %s" % e)
 
 # --- 2. Distant Horizons, once Chunky is done
 if dh:
@@ -145,13 +208,16 @@ if dh:
     if "complete" in status.lower() or ran_out:
         dh["want"] = False
         dh["finished"] = True
+        log("Distant Horizons far view finished")
     elif players > 0 or chunky_busy:
         if running:
             cmd("dh pregen stop")
+            log("Distant Horizons stopped: " + ("people are playing" if players > 0 else "waiting for Chunky"))
         dh["stopped"] = True
     elif not running:
         cmd("dh pregen start %s %d %d %d" % (dh["dimension"], dh["x"], dh["z"], dh["radius"]))
         dh["stopped"] = False
+        log("Distant Horizons far view started (%s, %d chunks out)" % (dh["dimension"], dh["radius"]))
         dh.pop("done", None)
         dh.pop("total", None)
     save_dh(dh)
