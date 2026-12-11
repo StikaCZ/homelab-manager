@@ -545,6 +545,26 @@ export interface ChunkyStatus {
   players: number;
   autoPause: boolean;
   oldAuto: boolean;
+  /** Distant Horizons far-away view pre-generation (null if the mod isn't installed). */
+  dh: DhStatus | null;
+}
+export interface DhStatus {
+  running: boolean;
+  wanted: boolean;
+  finished: boolean;
+  world: string | null;
+  radius: number | null;
+  center: [number, number] | null;
+  percent: number | null;
+  eta: string | null;
+  rate: number | null;
+}
+export interface DhStart {
+  world: "overworld" | "the_nether" | "the_end";
+  radius: number;
+  center: "spawn" | "chunky" | "custom";
+  x?: number;
+  z?: number;
 }
 export interface ChunkyStart {
   world: "overworld" | "the_nether" | "the_end";

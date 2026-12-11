@@ -407,6 +407,36 @@ pub async fn game_world_new(id: String, world: NewWorld) -> Result<String, Strin
     ))
 }
 
+/// Delete a world that isn't loaded, for good (older backups still have it until they're cleaned up).
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn game_world_delete(id: String, world: String) -> Result<String, String> {
+    let settings = game_settings(id.clone()).await?;
+    let w = settings.worlds.iter().find(|w| w.id == world).ok_or("That world doesn't exist (any more).")?;
+    if w.current {
+        return Err(format!("{} is the world the server uses. Load another one first, then delete this one.", w.name));
+    }
+    let script = match id.as_str() {
+        "minecraft" => {
+            let name = check_world_name(&w.id)?;
+            // Only a real world folder (it has a level.dat), never anything else in data/.
+            format!(r#"d={MC_DATA}/{name}; [ -f "$d/level.dat" ] || {{ echo 'Not a world folder.' >&2; exit 1; }}; rm -rf -- "$d""#)
+        }
+        "terraria" => {
+            let name = check_world_name(w.id.trim_end_matches(".wld"))?;
+            let dir = tm_worlds();
+            format!(r#"cd "{dir}" && rm -f -- '{name}.wld' '{name}.wld.bak' '{name}.twld' '{name}.twld.bak' '{name}.wld.bad'"#)
+        }
+        "rust" => {
+            let (size, seed) = w.id.split_once(':').ok_or("Bad map id.")?;
+            let (size, seed) = (rust_size(size)?, rust_seed(seed)?);
+            format!("cd {RUST_SAVES} && rm -f -- proceduralmap.{size}.{seed}.*")
+        }
+        _ => return Err(format!("No worlds for '{id}'.")),
+    };
+    ssh::run(script).await?;
+    Ok(format!("Deleted {}. Older backups still have it until they're cleaned up.", w.name))
+}
+
 fn rust_size(v: &str) -> Result<String, String> {
     let n: u32 = v.trim().parse().map_err(|_| "Pick a map size.".to_string())?;
     if (1000..=6000).contains(&n) { Ok(n.to_string()) } else { Err("Rust map size must be between 1000 and 6000.".into()) }

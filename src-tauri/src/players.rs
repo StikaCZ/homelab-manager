@@ -350,11 +350,15 @@ if props.get("enable-rcon") != "true":
 s = socket.create_connection(("127.0.0.1", int(props.get("rcon.port", "25575"))), 5)
 def send(i, t, body):
     b = body.encode() + b"\0\0"; s.sendall(struct.pack("<iii", len(b) + 8, i, t) + b)
+def read(n):
+    d = b""
+    while len(d) < n:
+        part = s.recv(n - len(d))
+        if not part: print("##RCONCLOSED##"); sys.exit(0)
+        d += part
+    return d
 def recv():
-    hdr = b""
-    while len(hdr) < 4: hdr += s.recv(4 - len(hdr))
-    n = struct.unpack("<i", hdr)[0]; d = b""
-    while len(d) < n: d += s.recv(n - len(d))
+    n = struct.unpack("<i", read(4))[0]; d = read(n)
     i, _ = struct.unpack("<ii", d[:8]); return i, d[8:-2].decode("utf-8", "replace")
 send(1, 3, props.get("rcon.password", ""))
 if recv()[0] == -1:

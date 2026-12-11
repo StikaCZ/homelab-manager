@@ -1,6 +1,6 @@
 import type { UiPrefs } from "./ui";
 import { downloadBlob } from "./modpack";
-import type { OldMods, Action, AlertChecks, AlertsStatus, AppKey, BlockedIp, StatusConfig, StatusInfo, AppSettings, SetupCheck, JellyfinStatus, PlayerHistory, Backup, CatalogTemplate, DiskReport, Schedule, ServerProbe, LastCopy, OffsiteStatus, GameSettings, NewWorld, ConnectionInfo, McInfo, McMod, NightlyStatus, PlayersSnapshot, RustPlugin, Service, Stats, TmodMod, VersionInfo, WorkshopItem, AppUpdateInfo, HealthIssue, PublicStatus, MediaItem, MediaProgress, JfDashboard, JoinNotify, JoinNotifyStatus, SummaryConfig, SummaryStatus, AutoUpdateConfig, AutoUpdateStatus, SecurityReport, AdoptCandidate, WebUpdateInfo, RouterStatus, GameMap, GameWatch, GameWatchStatus, ChunkyStatus, ChunkyStart } from "./types";
+import type { OldMods, Action, AlertChecks, AlertsStatus, AppKey, BlockedIp, StatusConfig, StatusInfo, AppSettings, SetupCheck, JellyfinStatus, PlayerHistory, Backup, CatalogTemplate, DiskReport, Schedule, ServerProbe, LastCopy, OffsiteStatus, GameSettings, NewWorld, ConnectionInfo, McInfo, McMod, NightlyStatus, PlayersSnapshot, RustPlugin, Service, Stats, TmodMod, VersionInfo, WorkshopItem, AppUpdateInfo, HealthIssue, PublicStatus, MediaItem, MediaProgress, JfDashboard, JoinNotify, JoinNotifyStatus, SummaryConfig, SummaryStatus, AutoUpdateConfig, AutoUpdateStatus, SecurityReport, AdoptCandidate, WebUpdateInfo, RouterStatus, GameMap, GameWatch, GameWatchStatus, ChunkyStatus, ChunkyStart, DhStart } from "./types";
 
 /** True inside the Tauri window; false in a plain browser (design preview). */
 export const inTauri = "__TAURI_INTERNALS__" in window;
@@ -154,6 +154,7 @@ export interface Api {
   gameSettingsSave(id: string, values: Record<string, string>): Promise<string>;
   gameWorldLoad(id: string, world: string): Promise<string>;
   gameWorldNew(id: string, world: NewWorld): Promise<string>;
+  gameWorldDelete(id: string, world: string): Promise<string>;
   alertsSet(enabled: boolean, checks: AlertChecks, diskPct: number, memPct: number, discordWebhook: string, announce: boolean): Promise<void>;
   settingsGet(): Promise<AppSettings>;
   brandSet(name: string, icon: string, color: string, theme: string): Promise<void>;
@@ -188,6 +189,8 @@ export interface Api {
   chunkyStart(job: ChunkyStart): Promise<string>;
   chunkyAction(action: "pause" | "continue" | "cancel"): Promise<string>;
   chunkyAuto(enabled: boolean): Promise<void>;
+  dhStart(job: DhStart): Promise<string>;
+  dhStop(): Promise<string>;
   gamewatchGet(): Promise<GameWatchStatus>;
   gamewatchSet(config: GameWatch): Promise<void>;
   gamewatchCheck(config: GameWatch): Promise<string>;
@@ -304,6 +307,7 @@ const real: Api = {
   gameSettingsSave: (id, values) => invoke("game_settings_save", { id, values }),
   gameWorldLoad: (id, world) => invoke("game_world_load", { id, world }),
   gameWorldNew: (id, world) => invoke("game_world_new", { id, world }),
+  gameWorldDelete: (id, world) => invoke("game_world_delete", { id, world }),
   alertsSet: (enabled, checks, diskPct, memPct, discordWebhook, announce) => invoke("alerts_set", { enabled, checks, diskPct, memPct, discordWebhook, announce }),
   settingsGet: () => invoke("settings_get"),
   brandSet: (name, icon, color, theme) => invoke("brand_set", { name, icon, color, theme }),
@@ -336,6 +340,8 @@ const real: Api = {
   chunkyStart: (job) => invoke("chunky_start", { job }),
   chunkyAction: (action) => invoke("chunky_action", { action }),
   chunkyAuto: (enabled) => invoke("chunky_auto", { enabled }),
+  dhStart: (job) => invoke("dh_start", { job }),
+  dhStop: () => invoke("dh_stop"),
   gamewatchGet: () => invoke("gamewatch_get"),
   gamewatchSet: (config) => invoke("gamewatch_set", { config }),
   gamewatchCheck: (config) => invoke("gamewatch_check", { config }),
@@ -491,6 +497,7 @@ const mockChunky: ChunkyStatus = {
   players: 0,
   autoPause: true,
   oldAuto: false,
+  dh: { running: false, wanted: true, finished: false, world: "minecraft:overworld", radius: 20000, center: [1352, 761], percent: null, eta: null, rate: null },
 };
 
 const mock: Api = {
@@ -779,6 +786,11 @@ const mock: Api = {
     await sleep(1500);
     mockGames[id].worlds.forEach((w) => (w.current = w.id === world));
     return `Loaded ${world}. The server is restarting with it. Backup made first.`;
+  },
+  async gameWorldDelete(id, world) {
+    await sleep(900);
+    mockGames[id].worlds = mockGames[id].worlds.filter((w) => w.id !== world);
+    return `Deleted ${world}. Older backups still have it until they're cleaned up.`;
   },
   async gameWorldNew(id, w) {
     await sleep(1800);
@@ -1120,6 +1132,16 @@ const mock: Api = {
   async chunkyAuto(enabled) {
     await sleep(500);
     mockChunky.autoPause = enabled;
+  },
+  async dhStart(job) {
+    await sleep(700);
+    mockChunky.dh = { running: false, wanted: true, finished: false, world: `minecraft:${job.world}`, radius: job.radius, center: [job.x ?? 0, job.z ?? 0], percent: null, eta: null, rate: null };
+    return "Saved. It starts by itself once Chunky has finished, and only while nobody is playing.";
+  },
+  async dhStop() {
+    await sleep(400);
+    if (mockChunky.dh) mockChunky.dh = { ...mockChunky.dh, wanted: false, running: false };
+    return "Stopped. The far-away view it already made stays.";
   },
   async gamewatchGet() {
     await sleep(300);

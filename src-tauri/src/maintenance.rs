@@ -62,11 +62,14 @@ for n in $NAMES; do
     PATHS="$PATHS $(docker inspect -f '{{range .Mounts}}{{.Destination}} {{end}}' "$n" | tr ' ' '\n' | grep -vi cache | tr '\n' ' ')"
   fi
 done
+VF=""; for n in $NAMES; do VF="$VF --volumes-from $n"; done
 if [ -z "$(echo $PATHS)" ]; then
   [ "$SKIP" = 1 ] && { echo "skipped (this service keeps its own backups)"; exit 0; }
-  echo "Nothing to back up: this service has no data folders." >&2; exit 1
+  # No data folders (e.g. playit.gg: everything is in compose.yaml and .env):
+  # back up the server's own folder instead.
+  [ -n "$D" ] && [ -d "$D" ] && [ "$D" != "/" ] || { echo "Nothing to back up: this service has no data folders." >&2; exit 1; }
+  PATHS="$D"; VF="-v $D:$D"
 fi
-VF=""; for n in $NAMES; do VF="$VF --volumes-from $n"; done
 RUNNING=$(dc ps -q --status running | wc -l)
 "#;
 

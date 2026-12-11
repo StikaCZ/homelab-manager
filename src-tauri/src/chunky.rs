@@ -14,6 +14,10 @@ const SCRIPT: &str = include_str!("chunky.py");
 const SCRIPT_PATH: &str = "/opt/homelab/bin/homelab-chunky";
 const WANT: &str = "/opt/homelab/chunky-auto.want";
 const MARK: &str = "# homelab-manager chunky";
+/// The second line of chunky.py: an older copy on the server is replaced.
+const SCRIPT_STAMP: &str = "# homelab-manager chunky script 3";
+/// The Distant Horizons job (see chunky.py).
+const DH_JOB: &str = "/opt/homelab/dh-pregen.json";
 
 #[derive(Serialize, Debug, Default, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -46,6 +50,38 @@ pub struct ChunkyStatus {
     auto_pause: bool,
     /// An older pause-while-playing cron job (~/bin/chunky-auto) is also running.
     old_auto: bool,
+    /// Distant Horizons (far-away view) pre-generation, if the mod is installed.
+    dh: Option<DhStatus>,
+}
+
+#[derive(Serialize, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DhStatus {
+    /// Generating right now.
+    running: bool,
+    /// A job was started in the app and isn't finished (it may be waiting).
+    wanted: bool,
+    finished: bool,
+    world: Option<String>,
+    /// Blocks from the centre.
+    radius: Option<u32>,
+    center: Option<(i64, i64)>,
+    percent: Option<f64>,
+    eta: Option<String>,
+    /// Chunks per second.
+    rate: Option<f64>,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct DhStart {
+    world: String,
+    /// Blocks from the centre to the edge.
+    radius: u32,
+    /// "spawn", "chunky" (the same centre as Chunky) or "custom".
+    center: String,
+    x: Option<i64>,
+    z: Option<i64>,
 }
 
 #[derive(Deserialize, Debug)]
@@ -155,7 +191,7 @@ fn rcon_error(out: &str) -> Option<String> {
         Some("RCON is off on the Minecraft server. Turn it on in server.properties (enable-rcon=true and an rcon.password), then restart it.".into())
     } else if out.contains("##RCONAUTH##") {
         Some("The RCON password was rejected.".into())
-    } else if out.contains("Connection refused") || out.contains("Traceback") {
+    } else if out.contains("Connection refused") || out.contains("Traceback") || out.contains("##RCONCLOSED##") {
         Some("The Minecraft server didn't answer. It may still be starting; try again in a minute.".into())
     } else {
         None
@@ -164,11 +200,14 @@ fn rcon_error(out: &str) -> Option<String> {
 
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn chunky_status() -> Result<ChunkyStatus, String> {
-    let rcon = mc_rcon_script(&["chunky progress".into(), "chunky selection".into(), "list".into()]);
+    let rcon = mc_rcon_script(&["chunky progress".into(), "chunky selection".into(), "list".into(), "dh pregen status".into()]);
     let out = ssh::run_script(format!(
         "echo @@JAR@@; ls {DATA}/mods 2>/dev/null | grep -i '^chunky.*\\.jar$' | head -1\n\
          echo @@STATE@@; docker inspect -f '{{{{.State.Running}}}}' minecraft 2>/dev/null\n\
          echo @@CRON@@; crontab -l 2>/dev/null | grep -cF '{MARK}'; crontab -l 2>/dev/null | grep -vF '{MARK}' | grep -c 'chunky-auto'\n\
+         echo @@DHJAR@@; ls {DATA}/mods 2>/dev/null | grep -i '^distanthorizons.*\\.jar$' | head -1\n\
+         echo @@DHJOB@@; head -c 2000 {DH_JOB} 2>/dev/null; echo\n\
+         echo @@SCRIPT@@; grep -qxF '{SCRIPT_STAMP}' {SCRIPT_PATH} 2>/dev/null && echo CURRENT\n\
          echo @@SAVED@@; for f in {DATA}/config/chunky/tasks/*.properties {DATA}/config/chunky/tasks/*/*.properties; do [ -f \"$f\" ] && {{ echo '##TASK##'; head -c 4000 \"$f\"; echo; }}; done\n\
          echo @@RCON@@; if [ \"$(docker inspect -f '{{{{.State.Running}}}}' minecraft 2>/dev/null)\" = true ]; then ( {rcon}\n) 2>&1; fi\n\
          true\n"
@@ -179,6 +218,11 @@ pub async fn chunky_status() -> Result<ChunkyStatus, String> {
     let mut cron = section(&out, "CRON").lines().map(|l| l.trim().parse::<u32>().unwrap_or(0));
     st.auto_pause = cron.next().unwrap_or(0) > 0;
     st.old_auto = cron.next().unwrap_or(0) > 0;
+    // Made by an older version of the app: put this version's background job in place.
+    if st.auto_pause && section(&out, "SCRIPT").trim() != "CURRENT" {
+        let _ = install_script().await;
+    }
+    let dh_installed = !section(&out, "DHJAR").trim().is_empty();
 
     let rcon = plain(section(&out, "RCON"));
     let running = section(&out, "STATE").trim() == "true";
@@ -195,6 +239,9 @@ pub async fn chunky_status() -> Result<ChunkyStatus, String> {
         st.tasks = parse_progress(progress);
         st.selection = parse_selection(rsection(&rcon, "R1"));
         st.players = between(rsection(&rcon, "R2"), "There are ", " ").and_then(|n| n.parse().ok()).unwrap_or(0);
+    }
+    if dh_installed {
+        st.dh = Some(parse_dh(section(&out, "DHJOB"), if st.online { rsection(&rcon, "R3") } else { "" }));
     }
 
     // Paused and finished jobs come from Chunky's saved files (a running job wins).
@@ -254,8 +301,8 @@ pub async fn chunky_start(job: ChunkyStart) -> Result<String, String> {
         "square" | "circle" => job.shape.as_str(),
         _ => return Err("Pick a square or a circle.".into()),
     };
-    if !(100..=50_000).contains(&job.radius) {
-        return Err("Pick a size between 100 and 50,000 blocks.".into());
+    if !(100..=100_000).contains(&job.radius) {
+        return Err("Pick a size between 100 and 100,000 blocks.".into());
     }
     let center = match (job.center.as_str(), job.x, job.z) {
         ("spawn", _, _) => "chunky spawn".to_string(),
@@ -300,17 +347,109 @@ pub async fn chunky_action(action: String) -> Result<String, String> {
     Ok(first_line(&reply))
 }
 
+/// "Generated radius: 17.2 / 32 chunks (762 cps, 28.906%), ETA: 3s" plus the saved job.
+fn parse_dh(job: &str, status: &str) -> DhStatus {
+    let v: serde_json::Value = serde_json::from_str(job.trim()).unwrap_or_default();
+    let line = status.lines().find(|l| l.contains("Generated radius")).unwrap_or("");
+    let running = !line.is_empty();
+    let num = |s: Option<&str>| s.and_then(|n| n.trim().parse::<f64>().ok());
+    let (done, total) = (num(between(line, "radius: ", " /")), num(between(line, "/ ", " chunks")));
+    let saved = (v["done"].as_f64(), v["total"].as_f64());
+    let percent = match (done, total, saved) {
+        (_, _, _) if v["finished"].as_bool() == Some(true) => Some(100.0),
+        (_, _, _) if running => num(between(line, "cps, ", "%")),
+        (Some(d), Some(t), _) if t > 0.0 => Some(d / t * 100.0),
+        (_, _, (Some(d), Some(t))) if t > 0.0 => Some(d / t * 100.0),
+        _ => None,
+    };
+    DhStatus {
+        running,
+        wanted: v["want"].as_bool() == Some(true),
+        finished: v["finished"].as_bool() == Some(true),
+        world: v["dimension"].as_str().map(str::to_string),
+        radius: v["radius"].as_u64().map(|r| (r * 16) as u32),
+        center: v["x"].as_i64().zip(v["z"].as_i64()),
+        percent,
+        eta: running.then(|| between(line, "ETA: ", "\n").map(str::to_string)).flatten(),
+        rate: running.then(|| num(between(line, "chunks (", " cps"))).flatten(),
+    }
+}
+
+async fn install_script() -> Result<String, String> {
+    ssh::run_with_input(
+        format!("mkdir -p /opt/homelab/bin && cat > {SCRIPT_PATH}.tmp && chmod 755 {SCRIPT_PATH}.tmp && mv -f {SCRIPT_PATH}.tmp {SCRIPT_PATH}"),
+        SCRIPT.as_bytes().to_vec(),
+    )
+    .await
+}
+
+/// Distant Horizons: build the far-away view for a big area (it waits for Chunky to finish).
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn dh_start(job: DhStart) -> Result<String, String> {
+    let world = match job.world.as_str() {
+        "overworld" | "the_nether" | "the_end" => format!("minecraft:{}", job.world),
+        _ => return Err("Pick the Overworld, the Nether or the End.".into()),
+    };
+    if !(512..=100_000).contains(&job.radius) {
+        return Err("Pick a size between 512 and 100,000 blocks.".into());
+    }
+    let chunks = job.radius.div_ceil(16).max(32);
+    let st = chunky_status().await?;
+    if !st.online {
+        return Err(st.note.unwrap_or_else(|| "The Minecraft server isn't answering.".into()));
+    }
+    let (x, z) = match (job.center.as_str(), job.x, job.z) {
+        ("custom", Some(x), Some(z)) if x.abs() <= 30_000_000 && z.abs() <= 30_000_000 => (x, z),
+        ("chunky", _, _) => st.tasks.first().and_then(|t| t.center).or(st.selection.as_ref().and_then(|s| s.center)).ok_or("Chunky has no job to take the centre from.")?,
+        ("spawn", _, _) if st.installed => {
+            // Chunky knows where spawn is: ask it (this only changes Chunky's next-job settings).
+            let r = rcon(vec!["chunky spawn".into(), "chunky selection".into()]).await?;
+            parse_selection(r.last().map(String::as_str).unwrap_or("")).and_then(|s| s.center).unwrap_or((0, 0))
+        }
+        ("spawn", _, _) => (0, 0),
+        _ => return Err("Enter the centre's X and Z, or pick spawn.".into()),
+    };
+    let saved = serde_json::json!({ "want": true, "dimension": world, "x": x, "z": z, "radius": chunks }).to_string();
+    ssh::run_with_input(format!("cat > {DH_JOB}.tmp && mv -f {DH_JOB}.tmp {DH_JOB}"), saved.into_bytes()).await?;
+
+    let chunky_busy = st.tasks.iter().any(|t| t.state != "done");
+    if st.auto_pause {
+        install_script().await?;
+        return Ok(if chunky_busy {
+            "Saved. It starts by itself once Chunky has finished, and only while nobody is playing.".into()
+        } else if st.players > 0 {
+            "Saved. It starts by itself once everyone has left.".into()
+        } else {
+            let _ = rcon(vec!["dh pregen stop".into(), format!("dh pregen start {world} {x} {z} {chunks}")]).await?;
+            "Started. It stops while people play and carries on when they leave.".into()
+        });
+    }
+    let r = rcon(vec!["dh pregen stop".into(), format!("dh pregen start {world} {x} {z} {chunks}")]).await?;
+    let reply = r.last().cloned().unwrap_or_default();
+    if reply.to_lowercase().contains("failed") || reply.contains("Unknown") {
+        return Err(first_line(&reply));
+    }
+    Ok(if chunky_busy {
+        "Started, but it barely moves while Chunky is working. Turn on \"Pause while people are playing\" to have it wait for Chunky instead.".into()
+    } else {
+        "Started. It works in the background.".into()
+    })
+}
+
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn dh_stop() -> Result<String, String> {
+    ssh::run(format!("[ -f {DH_JOB} ] && python3 -c \"import json;p='{DH_JOB}';j=json.load(open(p));j['want']=False;json.dump(j,open(p,'w'))\"; true")).await?;
+    let _ = rcon(vec!["dh pregen stop".into()]).await;
+    Ok("Stopped. The far-away view it already made stays.".into())
+}
+
 /// Pause Chunky while anyone is playing and carry on when the server is empty.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn chunky_auto(enabled: bool) -> Result<(), String> {
     if enabled {
         // Look after the job that's there now too, even if it was started in the game.
         set_want(true).await;
-        ssh::run_with_input(
-            format!("mkdir -p /opt/homelab/bin && cat > {SCRIPT_PATH}.tmp && chmod 755 {SCRIPT_PATH}.tmp && mv -f {SCRIPT_PATH}.tmp {SCRIPT_PATH}"),
-            SCRIPT.as_bytes().to_vec(),
-        )
-        .await?;
+        install_script().await?;
     }
     // Turning it on also replaces an older hand-made chunky-auto job, so the two don't fight.
     let line = if enabled { format!("echo '* * * * * {SCRIPT_PATH} >/dev/null 2>&1 {MARK}'") } else { "true".into() };
@@ -357,5 +496,21 @@ mod tests {
     #[test]
     fn script_is_python() {
         assert!(SCRIPT.starts_with("#!/usr/bin/env python3"));
+        assert_eq!(SCRIPT.lines().nth(1), Some(SCRIPT_STAMP));
+    }
+
+    #[test]
+    fn distant_horizons() {
+        let d = parse_dh(r#"{"want":true,"dimension":"minecraft:overworld","x":10,"z":-5,"radius":625}"#, "Generated radius: 17.2 / 32 chunks (762 cps, 28.906%), ETA: 3s");
+        assert!(d.running && d.wanted);
+        assert_eq!(d.radius, Some(10_000));
+        assert_eq!(d.center, Some((10, -5)));
+        assert_eq!(d.percent, Some(28.906));
+        assert_eq!(d.rate, Some(762.0));
+        assert_eq!(d.eta.as_deref(), Some("3s"));
+        let d = parse_dh(r#"{"want":true,"radius":100,"done":50,"total":100}"#, "Pregen is not running");
+        assert!(!d.running);
+        assert_eq!(d.percent, Some(50.0));
+        assert!(parse_dh("", "").percent.is_none());
     }
 }

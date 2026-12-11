@@ -61,6 +61,8 @@ export default function App() {
   const [nav, setNav] = useState<{ nightlyOn: boolean; nightlyFailed: boolean; alertsOn: boolean } | null>(null);
   const closePanel = useCallback(() => setPanelFor(null), []);
   const refreshing = useRef(false);
+  const connecting = useRef(false);
+  const lastList = useRef("");
   const connRef = useRef(conn);
   connRef.current = conn;
 
@@ -68,7 +70,13 @@ export default function App() {
     if (refreshing.current) return;
     refreshing.current = true;
     try {
-      setServices(await api.listServices());
+      const list = await api.listServices();
+      // Only redraw the cards when something actually changed (most refreshes change nothing).
+      const key = JSON.stringify(list);
+      if (key !== lastList.current) {
+        lastList.current = key;
+        setServices(list);
+      }
       setUpdatedAt(new Date());
     } catch (e) {
       setConn({ kind: "error", message: errorText(e) });
@@ -80,6 +88,9 @@ export default function App() {
   /** `quiet` retries keep the error banner up instead of flashing "Connecting…". */
   const connect = useCallback(
     async (quiet = false) => {
+      // While disconnected this is retried every few seconds: never pile attempts up.
+      if (connecting.current) return;
+      connecting.current = true;
       if (!quiet) setConn({ kind: "checking" });
       try {
         const info = await api.checkConnection();
@@ -87,6 +98,8 @@ export default function App() {
         await refresh();
       } catch (e) {
         setConn({ kind: "error", message: errorText(e) });
+      } finally {
+        connecting.current = false;
       }
     },
     [refresh],

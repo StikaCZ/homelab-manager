@@ -63,20 +63,84 @@ pub(crate) fn local_user() -> Option<String> {
 
 /// The program and arguments that run `remote` on the server: over SSH, or directly in local mode.
 pub(crate) fn remote_argv(host: &str, remote: &str) -> (String, Vec<String>) {
+    remote_argv_with(host, remote, true)
+}
+
+fn remote_argv_with(host: &str, remote: &str, shared: bool) -> (String, Vec<String>) {
     if let Some(user) = local_user() {
         let mut a: Vec<String> = ["-t", "1", "-m", "-u", "-i", "-n", "-p", "--", "su", "-", user.as_str(), "-s", "/bin/bash", "-c"].iter().map(|s| s.to_string()).collect();
         a.push(remote.to_string());
         return ("nsenter".into(), a);
     }
-    let mut a = identity_args();
-    a.extend(["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "StrictHostKeyChecking=accept-new"].iter().map(|s| s.to_string()));
+    let mut a = base_args();
+    // Use the shared connection when it's there (ssh connects normally when it isn't).
+    if let Some(path) = shared.then(|| shared_connection(host)).flatten() {
+        a.extend(["-o".into(), "ControlMaster=no".into(), "-o".into(), format!("ControlPath={}", path.display())]);
+    }
     a.push(host.to_string());
     a.push(remote.to_string());
     ("ssh".into(), a)
 }
 
+fn base_args() -> Vec<String> {
+    let mut a = identity_args();
+    // ServerAlive: notice a dropped connection within ~45 s instead of waiting forever.
+    a.extend(
+        ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "StrictHostKeyChecking=accept-new", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"]
+            .iter()
+            .map(|s| s.to_string()),
+    );
+    a
+}
+
+/// One SSH connection kept open and shared by every command, so each one starts in
+/// ~0.01 s instead of logging in again (~0.2 s, more over the internet). It's started on
+/// its own with nothing attached (a shared connection started inside a command keeps that
+/// command's output open), checked at most once a minute, and closes itself 5 minutes
+/// after the app stops using it.
+fn shared_connection(host: &str) -> Option<PathBuf> {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static CHECKED: Mutex<Option<(String, Instant, bool)>> = Mutex::new(None);
+
+    let name: String = host.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).take(40).collect();
+    // Short path: Unix sockets can't be longer than ~100 characters.
+    let path = PathBuf::from(std::env::var_os("HOME")?).join(".ssh").join(format!("hm-{name}"));
+    let mut last = CHECKED.lock().ok()?;
+    if let Some((h, at, ok)) = last.as_ref() {
+        if h == host && at.elapsed() < Duration::from_secs(60) {
+            return ok.then_some(path);
+        }
+    }
+    let ssh = |extra: &[&str]| {
+        let mut c = Command::new("ssh");
+        if let Some(sock) = find_agent() {
+            c.env("SSH_AUTH_SOCK", sock);
+        }
+        c.args(base_args()).args(extra).arg("-o").arg(format!("ControlPath={}", path.display())).arg(host);
+        c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        c.status().map(|s| s.success()).unwrap_or(false)
+    };
+    let mut ok = path.exists() && ssh(&["-O", "check"]);
+    if !ok {
+        let _ = std::fs::remove_file(&path); // left over from a connection that ended
+        ok = path.parent().is_some_and(|d| d.is_dir()) && ssh(&["-f", "-N", "-o", "ControlMaster=yes", "-o", "ControlPersist=300"]);
+    }
+    *last = Some((host.to_string(), Instant::now(), ok));
+    ok.then_some(path)
+}
+
 pub(crate) fn run_blocking_on(host: &str, remote: &str, stdin: Option<&[u8]>) -> Result<String, String> {
-    let (program, args) = remote_argv(host, remote);
+    match run_once(host, remote, stdin, true) {
+        // The shared connection refused another session (servers allow 10 at once by
+        // default). The command never started, so run it on its own connection instead.
+        Err(e) if e.contains("mux_client") || e.contains("Session open refused") => run_once(host, remote, stdin, false),
+        r => r,
+    }
+}
+
+fn run_once(host: &str, remote: &str, stdin: Option<&[u8]>, shared: bool) -> Result<String, String> {
+    let (program, args) = remote_argv_with(host, remote, shared);
     let mut cmd = Command::new(&program);
     if let Some(sock) = find_agent() {
         cmd.env("SSH_AUTH_SOCK", sock);
@@ -88,12 +152,24 @@ pub(crate) fn run_blocking_on(host: &str, remote: &str, stdin: Option<&[u8]>) ->
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("Couldn't run {program}: {e}"))?;
-    if let (Some(data), Some(mut pipe)) = (stdin, child.stdin.take()) {
-        pipe.write_all(data)
-            .map_err(|e| format!("Couldn't send data to ssh: {e}"))?;
-        // dropping `pipe` closes stdin so the remote side knows it's complete
-    }
+    // Send the input from another thread while this one reads the output, so a command
+    // that prints a lot before it has read all its input can't leave both sides waiting.
+    let writer = match (stdin, child.stdin.take()) {
+        (Some(data), Some(mut pipe)) => {
+            let data = data.to_vec();
+            // dropping `pipe` at the end closes stdin so the remote side knows it's complete
+            Some(std::thread::spawn(move || pipe.write_all(&data)))
+        }
+        _ => None,
+    };
     let out = child.wait_with_output().map_err(|e| format!("ssh failed: {e}"))?;
+    if let Some(w) = writer {
+        if let Ok(Err(e)) = w.join() {
+            if out.status.success() {
+                return Err(format!("Couldn't send data to the server: {e}"));
+            }
+        }
+    }
 
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())

@@ -15,6 +15,8 @@ use crate::ssh::CRON_CHECK;
 const SCRIPT_PATH: &str = "/opt/homelab/bin/homelab-backup";
 const LOG: &str = "/opt/homelab/backups/nightly.log";
 const MARK: &str = "# homelab-manager nightly backup";
+/// Written into the script, so an older copy on the server is noticed and replaced.
+const STAMP: &str = concat!("# homelab-manager backup script ", env!("CARGO_PKG_VERSION"));
 
 #[derive(Serialize, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
@@ -55,6 +57,7 @@ fn server_script() -> String {
     let backup = backup_function();
     format!(
         r#"#!/usr/bin/env bash
+{STAMP}
 # Installed by Homelab Manager. Backs up every server (Docker Compose project), wherever its folder is.
 # Each service is stopped for a moment while its archive is written.
 
@@ -89,13 +92,27 @@ command -v crontab >/dev/null && echo HAVECRON
 line=$(crontab -l 2>/dev/null | grep -F '{MARK}' | head -1)
 [ -n "$line" ] && [ -x {SCRIPT_PATH} ] && echo "CRON	$line"
 pgrep -f {SCRIPT_PATH} >/dev/null && echo RUNNING
+grep -qxF '{STAMP}' {SCRIPT_PATH} 2>/dev/null || echo OLDSCRIPT
 echo LOG
 [ -f {LOG} ] && awk '/^=== /{{buf=""}} {{buf=buf $0 "\n"}} END{{printf "%s", buf}}' {LOG}
 true
 "#
     ))
     .await?;
-    Ok(parse_status(&out))
+    let status = parse_status(&out);
+    // Made by an older version of the app: put this version's script in place.
+    if status.enabled && out.lines().any(|l| l == "OLDSCRIPT") {
+        let _ = install_script().await;
+    }
+    Ok(status)
+}
+
+async fn install_script() -> Result<String, String> {
+    ssh::run_with_input(
+        format!("mkdir -p /opt/homelab/bin && cat > {SCRIPT_PATH}.tmp && chmod 755 {SCRIPT_PATH}.tmp && mv -f {SCRIPT_PATH}.tmp {SCRIPT_PATH}"),
+        server_script().into_bytes(),
+    )
+    .await
 }
 
 /// Turn nightly backups on (at `hour`, 0–23) or off. Turning on also
@@ -106,11 +123,7 @@ pub async fn nightly_set(enabled: bool, hour: u8) -> Result<(), String> {
         return Err("The hour must be between 0 and 23.".into());
     }
     if enabled {
-        ssh::run_with_input(
-            format!("mkdir -p /opt/homelab/bin && cat > {SCRIPT_PATH}.tmp && chmod 755 {SCRIPT_PATH}.tmp && mv -f {SCRIPT_PATH}.tmp {SCRIPT_PATH}"),
-            server_script().into_bytes(),
-        )
-        .await?;
+        install_script().await?;
     }
     let new_line = if enabled { format!("echo '0 {hour} * * * {SCRIPT_PATH} {MARK}'") } else { "true".into() };
     ssh::run_script(format!(

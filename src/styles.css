@@ -1394,3 +1394,6 @@ html.cursor-out :is(.cursor-dot, .cursor-ring) { opacity: 0; }
 .modpack-save { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
 .modpack-save label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
 .modpack-save .search { width: 240px; font-weight: 400; }
+.world-buttons { display: flex; gap: 6px; flex: none; }
+.world-buttons .btn { display: inline-flex; align-items: center; gap: 5px; }
+.maint-heading svg { vertical-align: -2px; margin-right: 5px; }

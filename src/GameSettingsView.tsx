@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Globe, Shuffle } from "lucide-react";
+import { Globe, Shuffle, Trash2 } from "lucide-react";
 import { api, errorText } from "./api";
 import { ChunkyCard } from "./ChunkyCard";
 import type { GameField, GameSettings, Service } from "./types";
@@ -129,13 +129,23 @@ export function GameSettingsView({ service, onRestart, restarting }: Props) {
               {w.current ? (
                 <span className="chip">loaded</span>
               ) : (
-                <button
-                  className={`btn small ${asking ? "play" : "ghost"}`}
-                  disabled={!!busy}
-                  onClick={() => (asking ? job(`load:${w.id}`, () => api.gameWorldLoad(game, w.id)) : setConfirm(`load:${w.id}`))}
-                >
-                  {busy === `load:${w.id}` ? <><span className="spinner" /> Loading…</> : asking ? (data.running ? "Yes, restart with it" : "Yes, load it") : "Load"}
-                </button>
+                <div className="world-buttons">
+                  <button
+                    className={`btn small ${asking ? "play" : "ghost"}`}
+                    disabled={!!busy}
+                    onClick={() => (asking ? job(`load:${w.id}`, () => api.gameWorldLoad(game, w.id)) : setConfirm(`load:${w.id}`))}
+                  >
+                    {busy === `load:${w.id}` ? <><span className="spinner" /> Loading…</> : asking ? (data.running ? "Yes, restart with it" : "Yes, load it") : "Load"}
+                  </button>
+                  <button
+                    className={`btn small ${confirm === `del:${w.id}` ? "danger" : "ghost"}`}
+                    disabled={!!busy}
+                    title="Delete this world for good"
+                    onClick={() => (confirm === `del:${w.id}` ? job(`del:${w.id}`, () => api.gameWorldDelete(game, w.id)) : setConfirm(`del:${w.id}`))}
+                  >
+                    {busy === `del:${w.id}` ? <><span className="spinner" /> Deleting…</> : confirm === `del:${w.id}` ? "Yes, delete it for good" : <><Trash2 size={14} /> Delete</>}
+                  </button>
+                </div>
               )}
             </li>
           );
