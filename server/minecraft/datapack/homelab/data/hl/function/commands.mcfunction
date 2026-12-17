@@ -1,0 +1,15 @@
+scoreboard players set @s commands 0
+tellraw @s {"text":"--- Server commands (click one) - see this again with /trigger help ---","color":"gold"}
+tellraw @s [{"text":"/bal","color":"aqua","click_event":{"action":"run_command","command":"/bal"}},{"text":"  your money","color":"gray"}]
+tellraw @s [{"text":"/pay <player> <amount>","color":"aqua","click_event":{"action":"suggest_command","command":"/pay "}},{"text":"  send money","color":"gray"}]
+tellraw @s [{"text":"/daily","color":"aqua","click_event":{"action":"run_command","command":"/daily"}},{"text":"  free money once a day","color":"gray"}]
+tellraw @s [{"text":"/shop","color":"aqua","click_event":{"action":"run_command","command":"/shop"}},{"text":"  buy everyday things","color":"gray"}]
+tellraw @s [{"text":"/sell","color":"aqua","click_event":{"action":"run_command","command":"/sell"}},{"text":"  sell what you're holding","color":"gray"}]
+tellraw @s [{"text":"/worth","color":"aqua","click_event":{"action":"run_command","command":"/worth"}},{"text":"  what the item in your hand sells for","color":"gray"}]
+tellraw @s [{"text":"/orders","color":"aqua","click_event":{"action":"run_command","command":"/orders"}},{"text":"  ask players for items","color":"gray"}]
+tellraw @s [{"text":"/ah","color":"aqua","click_event":{"action":"run_command","command":"/ah"}},{"text":"  auction house","color":"gray"}]
+tellraw @s [{"text":"/trigger tpa","color":"aqua","click_event":{"action":"run_command","command":"/trigger tpa"}},{"text":"  teleport to a player (they accept, you pay)","color":"gray"}]
+tellraw @s [{"text":"/trigger tphere","color":"aqua","click_event":{"action":"run_command","command":"/trigger tphere"}},{"text":"  bring a player to you (they accept, you pay)","color":"gray"}]
+tellraw @s [{"text":"/trigger unlocks","color":"aqua","click_event":{"action":"run_command","command":"/trigger unlocks"}},{"text":"  what you have unlocked (unlocked = normal price in /shop)","color":"gray"}]
+tellraw @s [{"text":"/trigger blackmarket","color":"dark_purple","click_event":{"action":"run_command","command":"/trigger blackmarket"}},{"text":"  rare items at 2x price, new stock every day","color":"gray"}]
+tellraw @s [{"text":"/trigger home","color":"aqua","click_event":{"action":"run_command","command":"/trigger home"}},{"text":"  back to your bed or respawn anchor (world spawn if none)","color":"gray"}]

@@ -17,6 +17,8 @@ W="$T/steamapps/workshop/content/1281930"
 E="$T/Mods/enabled.json"
 I="$T/Mods/install.txt"
 STEAMCMD=$(command -v steamcmd || echo /usr/games/steamcmd)
+# one Terraria mod change at a time (two at once could lose a change or mix up downloads)
+exec 9>/tmp/hm-tmod.lock; flock 9 2>/dev/null || true
 # name of the .tmod inside a workshop item folder
 modname() { find "$W/$1" -name '*.tmod' -printf '%f\n' 2>/dev/null | head -1 | sed 's/\.tmod$//'; }
 # turn a mod on/off in enabled.json (python3 keeps the JSON valid)
@@ -31,7 +33,9 @@ except FileNotFoundError:
 mods = [m for m in mods if m != name]
 if on:
     mods.append(name)
-json.dump(mods, open(path, "w"), indent=2)
+import os
+json.dump(mods, open(path + ".tmp", "w"), indent=2)
+os.replace(path + ".tmp", path)
 PY
 }
 download() {  # workshop ids...

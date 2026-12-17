@@ -22,6 +22,21 @@ function when(t: string): string {
     : d.toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
+/** A player's picture: their Minecraft skin's face, otherwise a coloured letter. */
+export function PlayerFace({ name, game, size = 28 }: { name: string; game: string; size?: number }) {
+  const [bad, setBad] = useState(false);
+  const mc = ["minecraft", "paper", "fabric", "forge", "vanilla", "modpack"].includes(game) && /^\w{1,16}$/.test(name);
+  if (mc && !bad) {
+    return <img className="player-face" width={size} height={size} src={`https://mc-heads.net/avatar/${encodeURIComponent(name)}/${size * 2}`} alt="" loading="lazy" onError={() => setBad(true)} />;
+  }
+  const hue = [...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 0);
+  return (
+    <span className="player-face letter" style={{ width: size, height: size, background: `hsl(${hue} 45% 38%)`, fontSize: size * 0.5 }} aria-hidden>
+      {(name[0] ?? "?").toUpperCase()}
+    </span>
+  );
+}
+
 /** Players tab section: per-player history (IPs, sessions, total playtime). */
 export function PlayerHistory({ game, onOpenUrl }: { game: string; onOpenUrl: (u: string) => void }) {
   const [h, setH] = useState<History | null>(null);
@@ -29,7 +44,7 @@ export function PlayerHistory({ game, onOpenUrl }: { game: string; onOpenUrl: (u
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [q, setQ] = useState("");
-  const [sort, setSort] = useState<"recent" | "playtime">("recent");
+  const [sort, setSort] = useState<"recent" | "playtime">("playtime");
 
   const load = useCallback(async () => {
     try {
@@ -92,6 +107,19 @@ export function PlayerHistory({ game, onOpenUrl }: { game: string; onOpenUrl: (u
 
       {h?.tracking && (
         <>
+          {/* Top players at a glance: face, name and hours. */}
+          {!q && (h.players.length > 0) && (
+            <div className="player-cards">
+              {[...h.players].sort((a, b) => b.totalSecs - a.totalSecs).slice(0, 12).map((p) => (
+                <button key={p.steamId ?? p.name} className={`player-card ${p.online ? "on" : ""}`} title={p.online ? "Online now" : `Last seen ${when(p.lastSeen)}`}
+                  onClick={() => { setSort("playtime"); setOpen(p.steamId ?? p.name); }}>
+                  <PlayerFace name={p.name} game={game} size={40} />
+                  <span className="player-card-name">{p.online && <span className="online-dot on" />}{p.name}</span>
+                  <span className="player-card-hours">{playtime(p.totalSecs)}</span>
+                </button>
+              ))}
+            </div>
+          )}
           <input className="search wide" placeholder="Search by name or IP…" value={q} onChange={(e) => setQ(e.target.value)} />
           {shown.length === 0 ? (
             <p className="subtle">{q ? "No players match." : "Nobody has joined yet since recording started."}</p>
@@ -105,7 +133,7 @@ export function PlayerHistory({ game, onOpenUrl }: { game: string; onOpenUrl: (u
                   const key = p.steamId ?? p.name;
                   const isOpen = open === key;
                   return (
-                    <PlayerRows key={key} p={p} isOpen={isOpen} onToggle={() => setOpen(isOpen ? null : key)} onOpenUrl={onOpenUrl} />
+                    <PlayerRows key={key} p={p} game={game} isOpen={isOpen} onToggle={() => setOpen(isOpen ? null : key)} onOpenUrl={onOpenUrl} />
                   );
                 })}
               </tbody>
@@ -121,13 +149,16 @@ export function PlayerHistory({ game, onOpenUrl }: { game: string; onOpenUrl: (u
   );
 }
 
-function PlayerRows({ p, isOpen, onToggle, onOpenUrl }: { p: PlayerStats; isOpen: boolean; onToggle: () => void; onOpenUrl: (u: string) => void }) {
+function PlayerRows({ p, game, isOpen, onToggle, onOpenUrl }: { p: PlayerStats; game: string; isOpen: boolean; onToggle: () => void; onOpenUrl: (u: string) => void }) {
   return (
     <>
       <tr className={`clickable ${isOpen ? "open" : ""}`} onClick={onToggle}>
         <td>
-          <span className={`online-dot ${p.online ? "on" : ""}`} title={p.online ? "Online now" : "Offline"} />
-          <strong>{p.name}</strong>
+          <span className="player-name-cell">
+            <PlayerFace name={p.name} game={game} />
+            <span className={`online-dot ${p.online ? "on" : ""}`} title={p.online ? "Online now" : "Offline"} />
+            <strong>{p.name}</strong>
+          </span>
           {p.steamId && (
             <a href="#" className="small" onClick={(e) => { e.preventDefault(); e.stopPropagation(); onOpenUrl(`https://steamcommunity.com/profiles/${p.steamId}`); }}> Steam ↗</a>
           )}

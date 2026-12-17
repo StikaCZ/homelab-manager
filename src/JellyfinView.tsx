@@ -98,7 +98,7 @@ export function JellyfinView() {
         <section className="jf-card">
           <h4>1 · Connect to Jellyfin</h4>
           <p className="small">
-            In Jellyfin (<code>http://{addresses().lanIp}:8096</code>): <strong>Dashboard → API Keys → +</strong>, name it <em>Homelab Manager</em>,
+            In Jellyfin ({addresses().lanIp ? <code>http://{addresses().lanIp}:8096</code> : "your server's address, port 8096"}): <strong>Dashboard → API Keys → +</strong>, name it <em>Homelab Manager</em>,
             then paste the key here. It's kept only on this PC.
           </p>
           <div className="install-row">
@@ -169,8 +169,8 @@ export function JellyfinView() {
           <section className="jf-card">
             <h4>Faster playback (GPU) {st.gpu !== "none" && <span className="chip">{st.gpu}</span>}</h4>
             <p className="small subtle">
-              When a phone or TV can't play a file directly, Jellyfin converts it on the fly. Your Intel GPU can do that with far less CPU. The app first
-              checks the GPU works inside Jellyfin, and uses the older Intel driver your 4th-gen i5 needs if required.
+              When a phone or TV can't play a file directly, Jellyfin converts it on the fly. An Intel graphics chip can do that with far less CPU. The app first
+              checks the graphics chip works inside Jellyfin, and uses the older Intel driver that older chips need if required.
             </p>
             <button className="btn play" disabled={!!busy} onClick={() => run("gpu", () => api.jfApply("gpu", {}))}>
               {busy === "gpu" ? <><span className="spinner" /> Testing the GPU…</> : st.gpu === "none" ? "Test & turn on" : "Test again & update"}

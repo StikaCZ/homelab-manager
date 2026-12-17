@@ -135,11 +135,16 @@ if cancelled:
 state("saving")
 say("Restarting now. Back in a minute or two!")
 log("Saving the world")
+# Chunky keeps asking for new land, which stops the final save from ever finishing:
+# pause it (the background job carries on after the restart).
+open("/opt/homelab/chunky-hold", "w").write("restart\n")
+rcon(["chunky pause"])
 rcon(["save-all flush"])
 time.sleep(3)
 state("restarting")
 log("Restarting")
-r = subprocess.run(["docker", "compose", "restart"], cwd=DIR, capture_output=True, text=True)
+# Everything is saved above, so 90 seconds is plenty (instead of the 5-minute stop time).
+r = subprocess.run(["docker", "compose", "restart", "-t", "90"], cwd=DIR, capture_output=True, text=True)
 if r.returncode != 0:
     log("Restart failed: " + (r.stderr or r.stdout).strip()[-300:])
     state("failed", (r.stderr or r.stdout).strip()[-300:])

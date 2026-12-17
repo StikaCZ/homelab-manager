@@ -223,7 +223,7 @@ export function GameSettingsView({ service, onRestart, restarting }: Props) {
             {busy === "new" ? <><span className="spinner" /> Setting up…</> : confirm === "new" ? `Yes, ${data.running ? "restart with" : "switch to"} the new ${worldWord}` : `Create new ${worldWord}`}
           </button>
           <span className="subtle small">
-            A backup is made first and the current {worldWord} is kept, so you can load it again any time.
+            The current {worldWord} is kept, so you can load it again any time. Takes a few seconds (plus the restart).
             {game === "minecraft" && " Players need the same mods to join a new world too."}
           </span>
         </div>

@@ -113,8 +113,12 @@ fn copy_blocking(dest: &Path) -> Result<LastCopy, String> {
             "--stats",
             "--exclude=*.tmp",
             "--exclude=nightly.log",
+            // Gentle on the server's disk: game servers (and Chunky) keep most of it.
+            // (Its disk scheduler ignores ionice, so the speed is capped instead.)
+            "--bwlimit=5000",
+            "--rsync-path=nice -n 19 rsync",
             "-e",
-            &format!("ssh {} -o BatchMode=yes -o ConnectTimeout=10", ssh::identity_args().iter().map(|a| format!("'{a}'")).collect::<Vec<_>>().join(" ")),
+            &format!("ssh {} -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3", ssh::identity_args().iter().map(|a| format!("'{a}'")).collect::<Vec<_>>().join(" ")),
         ])
         .arg(format!("{}:/opt/homelab/backups/", ssh::host()))
         .arg(format!("{}/", dest.display()))

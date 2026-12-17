@@ -1,6 +1,6 @@
 import type { UiPrefs } from "./ui";
 import { downloadBlob } from "./modpack";
-import type { OldMods, Action, AlertChecks, AlertsStatus, AppKey, BlockedIp, StatusConfig, StatusInfo, AppSettings, SetupCheck, JellyfinStatus, PlayerHistory, Backup, CatalogTemplate, DiskReport, Schedule, ServerProbe, LastCopy, OffsiteStatus, GameSettings, NewWorld, ConnectionInfo, McInfo, McMod, NightlyStatus, PlayersSnapshot, RustPlugin, Service, Stats, TmodMod, VersionInfo, WorkshopItem, AppUpdateInfo, HealthIssue, PublicStatus, MediaItem, MediaProgress, JfDashboard, JoinNotify, JoinNotifyStatus, SummaryConfig, SummaryStatus, AutoUpdateConfig, AutoUpdateStatus, SecurityReport, AdoptCandidate, WebUpdateInfo, RouterStatus, GameMap, GameWatch, GameWatchStatus, ChunkyStatus, ChunkyStart, DhStart, CrashCheck, McMemory, McLag, RestartStatus, DrivesReport, LogSource, ServiceHealth, GameMods, GameModHit, GameRules, LiveMap, WorldBorder } from "./types";
+import type { OldMods, Action, AlertChecks, AlertsStatus, AppKey, BlockedIp, StatusConfig, StatusInfo, AppSettings, SetupCheck, JellyfinStatus, PlayerHistory, Backup, CatalogTemplate, DiskReport, Schedule, ServerProbe, LastCopy, OffsiteStatus, GameSettings, NewWorld, ConnectionInfo, McInfo, McMod, NightlyStatus, PlayersSnapshot, RustPlugin, Service, Stats, TmodMod, VersionInfo, WorkshopItem, AppUpdateInfo, HealthIssue, PublicStatus, MediaItem, MediaProgress, JfDashboard, JoinNotify, JoinNotifyStatus, SummaryConfig, SummaryStatus, AutoUpdateConfig, AutoUpdateStatus, SecurityReport, AdoptCandidate, WebUpdateInfo, RouterStatus, GameMap, GameWatch, GameWatchStatus, ChunkyStatus, ChunkyStart, DhStart, CrashCheck, McMemory, McLag, RestartStatus, DrivesReport, LogSource, ServiceHealth, GameMods, GameModHit, GameRules, LiveMap, WorldBorder, Economy, PlaytimePay, PlaytimeStatus, ShopData, ShopRules, PriceChange, PricePreview, Rarity, ServerExtras, SystemUpdates, SalesStat, ItemInfo, HistoryEntry, PriceProfile, RareInfo, ConfigFile, EconomyMod } from "./types";
 
 /** True inside the Tauri window; false in a plain browser (design preview). */
 export const inTauri = "__TAURI_INTERNALS__" in window;
@@ -224,6 +224,64 @@ export interface Api {
   liveMapStatus(id: string): Promise<LiveMap>;
   /** Minecraft world border: read, and set (size 0 = remove). */
   mcBorder(id: string): Promise<WorldBorder>;
+  /** What players buy and sell in the server's shop mod (last `days` days, up to 7). */
+  economyReport(id: string, days: number): Promise<Economy>;
+  /** Is a shop mod the app understands installed and switched on? (Shows the Economy tab.) */
+  economyAvailable(id: string): Promise<boolean>;
+  /** Shop / economy mods and plugins on the server. */
+  economyMods(id: string): Promise<EconomyMod[]>;
+  /** Playtime pay (main Minecraft server). */
+  playtimeGet(): Promise<PlaytimeStatus>;
+  playtimeSet(config: PlaytimePay): Promise<string>;
+  /** Shop editor (EconomyCraft): settings, prices, categories. Changes load at the next restart. */
+  shopGet(id: string): Promise<ShopData>;
+  shopSettingsSet(id: string, settings: Record<string, unknown>): Promise<string>;
+  shopPricesSet(id: string, changes: PriceChange[]): Promise<string>;
+  /** Save the price-rule settings. */
+  shopRulesSet(id: string, rules: ShopRules): Promise<string>;
+  /** What saving these changes would do with the price rules: every price that changes, and why. Saves nothing. */
+  shopPricesPreview(id: string, changes: PriceChange[], rules: ShopRules): Promise<PricePreview>;
+  /** Each item's rarity tier (from what it's made of, plus your own changes). */
+  shopRarity(id: string, rules: ShopRules): Promise<Record<string, Rarity>>;
+  /** Every price from the baseline times its rarity tier's multipliers: what would change. Saves nothing. */
+  shopRarityAdjust(id: string, rules: ShopRules): Promise<PricePreview>;
+  /** Use the current prices as the baseline for rarity adjusting. */
+  shopRarityRebase(id: string): Promise<string>;
+  /** Shop: last 7 days of trading per item. */
+  shopSales(id: string): Promise<Record<string, SalesStat>>;
+  /** Shop: what an item is made from, what uses it, and a suggested price. */
+  shopItemInfo(id: string, item: string): Promise<ItemInfo>;
+  /** Shop: every saved copy of the price list (newest first) and putting one back. */
+  shopHistory(id: string): Promise<HistoryEntry[]>;
+  shopHistoryRestore(id: string, file: string): Promise<string>;
+  /** Shop: named price profiles ("Normal", "Event weekend"). */
+  shopProfiles(id: string): Promise<PriceProfile[]>;
+  shopProfileSave(id: string, name: string): Promise<string>;
+  shopProfileApply(id: string, name: string): Promise<string>;
+  shopProfileDelete(id: string, name: string): Promise<string>;
+  /** Shop: add an item it doesn't list yet. */
+  shopItemAdd(id: string, item: string, category: string, buy: number, sell: number): Promise<string>;
+  shopCategoryRename(id: string, key: string, label: string): Promise<string>;
+  shopCategoriesOrder(id: string, keys: string[]): Promise<string>;
+  /** Rare shop: unlock groups, locked items, Black Market exclusions. */
+  rareGet(): Promise<RareInfo>;
+  rareItemSet(item: string, group: string | null): Promise<string>;
+  rareBlackMarketSet(item: string, allowed: boolean): Promise<string>;
+  /** Debian updates waiting on the server PC (refresh = download the latest package lists first). */
+  systemUpdatesGet(refresh: boolean): Promise<SystemUpdates>;
+  /** Install every waiting Debian update (in the background). */
+  systemUpdatesInstall(): Promise<string>;
+  /** Restart the server PC in `minutes` (Minecraft is saved first). */
+  systemReboot(minutes: number): Promise<string>;
+  systemRebootCancel(): Promise<string>;
+  /** Paid teleports and Black Market prices (Minecraft). */
+  extrasGet(): Promise<ServerExtras>;
+  extrasSet(extras: ServerExtras): Promise<string>;
+  shopCategorySet(id: string, name: string, icon: string | null, enabled: boolean): Promise<string>;
+  /** Mod settings: list, read and save mods' config files. */
+  modConfigList(id: string): Promise<ConfigFile[]>;
+  modConfigRead(id: string, path: string): Promise<string>;
+  modConfigWrite(id: string, path: string, text: string): Promise<string>;
   mcBorderSet(id: string, x: number, z: number, size: number, seconds: number): Promise<string>;
   /** Chunkbase in its own app window (desktop) or a new tab (web). */
   openMapWindow(url: string): Promise<void>;
@@ -292,7 +350,7 @@ const real: Api = {
   mcInfo: (server) => invoke("mc_info", { server }),
   async saveFile(fileName, bytes) {
     const { save } = await import("@tauri-apps/plugin-dialog");
-    const path = await save({ defaultPath: fileName, title: "Save modpack" });
+    const path = await save({ defaultPath: fileName, title: fileName.endsWith(".csv") ? "Save spreadsheet" : "Save modpack" });
     if (!path) return false;
     await invoke("save_file", { path, data: Array.from(bytes) });
     return true;
@@ -302,7 +360,7 @@ const real: Api = {
   mcListMods: (server) => invoke("mc_list_mods", { server }),
   mcSetEnabled: (server, file, enabled) => invoke("mc_set_enabled", { server, file, enabled }),
   mcRemoveMod: (server, file) => invoke("mc_remove_mod", { server, file }),
-  mcInstallUrl: (server, url, file, sha512) => invoke("mc_install_url", { server, url, file, sha512 }),
+  mcInstallUrl: (server, url, file, sha512) => invoke("mc_install_url", { server, url, file: safeFileName(file), sha512 }),
   tmList: () => invoke("tm_list_mods"),
   tmSetEnabled: (name, enabled) => invoke("tm_set_enabled", { name, enabled }),
   tmInstall: (link) => invoke("tm_install", { link }),
@@ -403,6 +461,43 @@ const real: Api = {
   gameRuleSet: (id, key, value) => invoke("game_rule_set", { id, key, value }),
   liveMapStatus: (id) => invoke("live_map_status", { id }),
   mcBorder: (id) => invoke("mc_border", { id }),
+  economyReport: (id, days) => invoke("economy_report", { id, days }),
+  economyAvailable: (id) => invoke("economy_available", { id }),
+  economyMods: (id) => invoke("economy_mods", { id }),
+  playtimeGet: () => invoke("playtime_get"),
+  playtimeSet: (config) => invoke("playtime_set", { config }),
+  shopGet: (id) => invoke("shop_get", { id }),
+  shopSettingsSet: (id, settings) => invoke("shop_settings_set", { id, settings }),
+  shopPricesSet: (id, changes) => invoke("shop_prices_set", { id, changes }),
+  shopCategorySet: (id, name, icon, enabled) => invoke("shop_category_set", { id, name, icon, enabled }),
+  shopRulesSet: (id, rules) => invoke("shop_rules_set", { id, rules }),
+  shopPricesPreview: (id, changes, rules) => invoke("shop_prices_preview", { id, changes, rules }),
+  shopRarity: (id, rules) => invoke("shop_rarity", { id, rules }),
+  shopRarityAdjust: (id, rules) => invoke("shop_rarity_adjust", { id, rules }),
+  shopRarityRebase: (id) => invoke("shop_rarity_rebase", { id }),
+  extrasGet: () => invoke("extras_get"),
+  shopSales: (id) => invoke("shop_sales", { id }),
+  shopItemInfo: (id, item) => invoke("shop_item_info", { id, item }),
+  shopHistory: (id) => invoke("shop_history", { id }),
+  shopHistoryRestore: (id, file) => invoke("shop_history_restore", { id, file }),
+  shopProfiles: (id) => invoke("shop_profiles", { id }),
+  shopProfileSave: (id, name) => invoke("shop_profile_save", { id, name }),
+  shopProfileApply: (id, name) => invoke("shop_profile_apply", { id, name }),
+  shopProfileDelete: (id, name) => invoke("shop_profile_delete", { id, name }),
+  shopItemAdd: (id, item, category, buy, sell) => invoke("shop_item_add", { id, item, category, buy, sell }),
+  shopCategoryRename: (id, key, label) => invoke("shop_category_rename", { id, key, label }),
+  shopCategoriesOrder: (id, keys) => invoke("shop_categories_order", { id, keys }),
+  rareGet: () => invoke("rare_get"),
+  rareItemSet: (item, group) => invoke("rare_item_set", { item, group }),
+  rareBlackMarketSet: (item, allowed) => invoke("rare_black_market_set", { item, allowed }),
+  systemUpdatesGet: (refresh) => invoke("system_updates_get", { refresh }),
+  systemUpdatesInstall: () => invoke("system_updates_install"),
+  systemReboot: (minutes) => invoke("system_reboot", { minutes }),
+  systemRebootCancel: () => invoke("system_reboot_cancel"),
+  extrasSet: (extras) => invoke("extras_set", { extras }),
+  modConfigList: (id) => invoke("mod_config_list", { id }),
+  modConfigRead: (id, path) => invoke("mod_config_read", { id, path }),
+  modConfigWrite: (id, path, text) => invoke("mod_config_write", { id, path, text }),
   mcBorderSet: (id, x, z, size, seconds) => invoke("mc_border_set", { id, x, z, size, seconds }),
   openMapWindow: (url) => invoke("open_map_window", { url }),
   liveMapSetup: (id) => invoke("live_map_setup", { id }),
@@ -413,9 +508,10 @@ const real: Api = {
   mcUploadMod: async (server, file) => {
     const core = await import("@tauri-apps/api/core");
     const bytes = new Uint8Array(await file.arrayBuffer());
-    await core.invoke("mc_upload_mod", bytes, { headers: { "x-filename": file.name, "x-server": server } });
+    await core.invoke("mc_upload_mod", bytes, { headers: { "x-filename": safeFileName(file.name), "x-server": server } });
   },
   openUrl: async (url) => {
+    if (!/^https?:\/\//i.test(url)) throw "Only web links (http/https) can be opened.";
     const opener = await import("@tauri-apps/plugin-opener");
     await opener.openUrl(url);
   },
@@ -513,6 +609,9 @@ let mockAutoUpdate: AutoUpdateConfig = { enabled: false, hour: 5, servers: [] };
 let mockJoinNotify: JoinNotify = { enabled: false, leaves: false, phone: true, discord: false, skip: [] };
 const mockMediaListeners = new Set<(p: MediaProgress) => void>();
 let mockMediaCancel = false;
+let mockSysRunning = false;
+let mockProfiles: string[] = ["Normal"];
+let mockExtras: ServerExtras = { tpCost: 1000, hereCost: 1000, homeCost: 500, blackMarketMultiplier: 2, blackMarketSlots: 6 };
 const mockWorkshop: WorkshopItem[] = [
   ["2824688072", "Calamity Mod", 1_900_000, "The biggest content mod: new bosses, biomes, items and an endgame."],
   ["3459129920", "Infernum Mode", 420_000, "Reworks every boss into a harder, more cinematic fight. Needs Calamity."],
@@ -565,6 +664,7 @@ const mockChunky: ChunkyStatus = {
   dh: { running: false, wanted: true, finished: false, world: "minecraft:overworld", radius: 20000, center: [1352, 761], percent: null, eta: null, rate: null },
 };
 
+let mockPlaytime: PlaytimePay = { enabled: false, amount: 50, afkAmount: 0, minutes: 15, tips: true };
 let mockBorder: WorldBorder = { available: true, note: null, centerX: 0, centerZ: 0, size: 59999968, off: true, players: [], chunky: [1024, 464, 50000, "square"] };
 let mockLiveMap: LiveMap = { installed: false, port: null, running: true, answering: false, lanIp: "192.168.1.50" };
 const mockRules = [
@@ -1297,6 +1397,180 @@ const mock: Api = {
   async openMapWindow(url) {
     window.open(url, "_blank", "noopener");
   },
+  async shopGet() {
+    await sleep(300);
+    return {
+      settings: { economy: { starting_balance: 250, daily_reward: 100, tax_rate: 0.15 }, selling: { enabled: true, daily_limit: 0 }, dynamic_prices: { enabled: false, max_multiplier: 3 }, orders: { enabled: true }, auction: { enabled: true } },
+      items: [
+        { id: "minecraft:diamond", category: "ores", buy: 0, sell: 84 },
+        { id: "minecraft:oak_log", category: "blocks.wood", buy: 12, sell: 4 },
+        { id: "minecraft:ender_chest", category: "blocks.end", buy: 1500, sell: 69 },
+        { id: "minecraft:red_shulker_box", category: "dyes", buy: 2000, sell: 150 },
+      ],
+      categories: [
+        { name: "ores", icon: "minecraft:diamond", enabled: true, items: 48, buyable: 3 },
+        { name: "blocks", icon: "minecraft:grass_block", enabled: true, items: 400, buyable: 380 },
+        { name: "blocks.wood", icon: "minecraft:oak_log", enabled: true, items: 92, buyable: 67 },
+      ],
+      rules: {
+        enabled: true, sellFollowsBuy: true, sellPercent: 25, craftedFollow: true, niceNumbers: true, fixed: ["minecraft:red_shulker_box"],
+        rarity: { tiers: (["common", "uncommon", "rare", "epic", "legendary"] as Rarity[]).map((name) => ({ name, buy: 1, sell: 1, buyable: true, sellable: true })), overrides: {} },
+      },
+    };
+  },
+  async shopSettingsSet() {
+    await sleep(300);
+    return "Shop settings saved. They load when Minecraft restarts.";
+  },
+  async shopPricesSet(_id, changes) {
+    await sleep(300);
+    return `Saved ${changes.length} prices. They load when Minecraft restarts.`;
+  },
+  async shopRulesSet() {
+    await sleep(200);
+    return "Price rules saved.";
+  },
+  async shopPricesPreview(_id, changes, rules) {
+    await sleep(400);
+    const out = changes.map((c) => ({ id: c.id, oldBuy: 0, oldSell: 0, buy: c.buy, sell: rules.sellFollowsBuy && !c.sellEdited ? Math.floor((c.buy * rules.sellPercent) / 100) : c.sell, why: "you changed it" }));
+    if (rules.craftedFollow && changes.some((c) => c.id === "minecraft:diamond")) out.push({ id: "minecraft:diamond_pickaxe", oldBuy: 1250, oldSell: 40, buy: 1800, sell: 40, why: "made from diamond" });
+    return { changes: out, notes: [] };
+  },
+  async shopRarity() {
+    await sleep(200);
+    return { "minecraft:diamond": "rare", "minecraft:oak_log": "common", "minecraft:ender_chest": "rare", "minecraft:red_shulker_box": "epic" };
+  },
+  async shopRarityAdjust(_id, rules) {
+    await sleep(400);
+    const rare = rules.rarity.tiers.find((t) => t.name === "rare");
+    return { changes: [{ id: "minecraft:ender_chest", oldBuy: 1500, oldSell: 69, buy: Math.round(1500 * (rare?.buy ?? 1)), sell: Math.round(69 * (rare?.sell ?? 1)), why: `Rare: buy x${rare?.buy}, sell x${rare?.sell}` }], notes: [] };
+  },
+  async shopSales() {
+    await sleep(200);
+    return { "minecraft:oak_log": [1200, 4800, 40, 960], "minecraft:diamond": [12, 1800, 2, 840] } as Record<string, SalesStat>;
+  },
+  async shopItemInfo(_id, item) {
+    await sleep(200);
+    return item.includes("chestplate")
+      ? { madeFrom: [{ id: "minecraft:diamond", count: 8, per: 1 }], usedIn: ["minecraft:netherite_chestplate"], materialBuy: 3360, materialSell: 1200, suggestedBuy: 3700, suggestedSell: 900 }
+      : { madeFrom: [], usedIn: ["minecraft:oak_planks"], materialBuy: null, materialSell: null, suggestedBuy: null, suggestedSell: null };
+  },
+  async shopHistory() {
+    await sleep(200);
+    const now = Math.floor(Date.now() / 1000);
+    return [
+      { file: "prices.json.before-app-20261213-124500", time: now - 600, label: "Saved in the app", size: 240000 },
+      { file: "prices.json.before-wood-20261213-121840", time: now - 3600, label: "Before: wood", size: 240000 },
+    ];
+  },
+  async shopHistoryRestore() { await sleep(300); return "Restored."; },
+  async shopProfiles() { await sleep(200); return mockProfiles.map((name) => ({ name, time: Math.floor(Date.now() / 1000) })); },
+  async shopProfileSave(_id, name) { await sleep(200); if (!mockProfiles.includes(name)) mockProfiles.push(name); return `Saved the current prices as "${name}".`; },
+  async shopProfileApply(_id, name) { await sleep(300); return `Switched to "${name}".`; },
+  async shopProfileDelete(_id, name) { await sleep(200); mockProfiles = mockProfiles.filter((p) => p !== name); return `Deleted the profile "${name}".`; },
+  async shopItemAdd(_id, item) { await sleep(300); return `Added ${item}.`; },
+  async shopCategoryRename() { await sleep(200); return "Category renamed."; },
+  async shopCategoriesOrder() { await sleep(200); return "Category order saved."; },
+  async rareGet() {
+    await sleep(200);
+    return {
+      groups: [{ key: "diamond", name: "Diamond gear", how: "mine a diamond yourself", each: false }, { key: "netherite", name: "Netherite", how: "mine ancient debris yourself", each: false }],
+      locked: { "minecraft:diamond": "diamond" },
+      blackMarketExclude: [],
+    };
+  },
+  async rareItemSet(_item, group) { await sleep(200); return group ? `Locked behind ${group}.` : "Unlocked for everyone."; },
+  async rareBlackMarketSet(_item, allowed) { await sleep(200); return allowed ? "Can appear in the Black Market." : "Won't appear in the Black Market."; },
+  async systemUpdatesGet() {
+    await sleep(400);
+    return {
+      ready: true, outdated: false, setupCommand: "ssh -t debian sudo sh /opt/homelab/bin/homelab-system-setup.sh",
+      packages: mockSysRunning ? [] : [
+        { name: "libunbound8", from: "1.22.0-2", to: "1.22.0-2+deb13u1", security: true },
+        { name: "docker-ce", from: "5:29.0.1", to: "5:29.1.0", security: false },
+        { name: "tailscale", from: "1.90.1", to: "1.92.3", security: false },
+      ],
+      rebootRequired: !mockSysRunning, running: false, lastTime: null, lastOk: null,
+      log: mockSysRunning ? ["Started", "Setting up docker-ce (5:29.1.0) ...", "@@exit 0"] : [], os: "Debian GNU/Linux 13 (trixie)", kernel: "6.12.107+deb13-amd64", warning: null,
+    };
+  },
+  async systemUpdatesInstall() {
+    await sleep(300);
+    mockSysRunning = true;
+    return "Installing updates in the background.";
+  },
+  async systemReboot(minutes) {
+    await sleep(300);
+    return `Restarting in ${minutes} minute(s).`;
+  },
+  async systemRebootCancel() {
+    await sleep(200);
+    return "Restart cancelled.";
+  },
+  async extrasGet() {
+    await sleep(200);
+    return { ...mockExtras };
+  },
+  async extrasSet(extras) {
+    await sleep(200);
+    mockExtras = { ...extras };
+    return "Saved. Teleport prices change within a minute; the Black Market's number of items changes with the next day's stock.";
+  },
+  async shopRarityRebase() {
+    await sleep(200);
+    return "The current prices are now the starting point for rarity adjusting.";
+  },
+  async shopCategorySet(_id, name) {
+    await sleep(300);
+    return `Saved the ${name} category. It loads when Minecraft restarts.`;
+  },
+  async modConfigList() {
+    await sleep(300);
+    return [
+      { path: "config/DistantHorizons.toml", owner: "DistantHorizons", size: 18000, modified: 1797090000 },
+      { path: "config/economycraft/config.json", owner: "economycraft", size: 1196, modified: 1797090000 },
+    ];
+  },
+  async modConfigRead(_id, path) {
+    await sleep(200);
+    return path.endsWith(".json") ? '{\n  "example": true\n}\n' : "[common]\n\tnumberOfThreads = 2\n";
+  },
+  async modConfigWrite(_id, path) {
+    await sleep(300);
+    return `Saved ${path.split("/").pop()}. A copy of the old one was kept. Restart the server to use it.`;
+  },
+  async playtimeGet() {
+    await sleep(200);
+    return { config: { ...mockPlaytime }, recent: ["2026-12-12T17:30:01+0000 Paid $25 to Alex, Steve; AFK, not paid: Sam"] };
+  },
+  async playtimeSet(config) {
+    await sleep(400);
+    mockPlaytime = { ...config };
+    return config.enabled ? `Playtime pay is on: $${config.amount} every ${config.minutes} minutes for everyone who isn't AFK.` : "Playtime pay is off.";
+  },
+  async economyMods(id) {
+    await sleep(200);
+    return id === "minecraft" ? [{ id: "economycraft", file: "economycraft-neoforge-1.12.0_26.3.jar", folder: "mods", full: true }] : [];
+  },
+  async economyAvailable(id) {
+    return id === "minecraft";
+  },
+  async economyReport(_id, days) {
+    await sleep(300);
+    const now = Date.now();
+    const t = (m: number) => new Date(now - m * 60000).toISOString();
+    return {
+      shopMod: "EconomyCraft", note: null, currency: "$", days,
+      trades: [
+        { time: t(1), player: "Steve", kind: "buy", amount: -842, balanceAfter: 158, item: "diamond_axe", count: 1, detail: "Diamond Axe" },
+        { time: t(3), player: "Alex", kind: "sell", amount: 420, balanceAfter: 1420, item: "emerald", count: 14, detail: "14x Emerald" },
+        { time: t(9), player: "Robin", kind: "reward", amount: 100, balanceAfter: 1100, item: null, count: 1, detail: "" },
+      ],
+      wallets: [{ name: "Steve", balance: 1474, earned: 3924, spent: 3450 }, { name: "Alex", balance: 543, earned: 434, spent: 891 }],
+      items: [{ item: "emerald", bought: 0, sold: 14, spent: 0, earned: 420 }, { item: "diamond_axe", bought: 1, sold: 0, spent: 842, earned: 0 }],
+      moneyTotal: 2017, spentTotal: 842, earnedTotal: 420,
+    };
+  },
   async mcBorder() {
     await sleep(300);
     return { ...mockBorder, players: [{ name: "Steve", x: 820, z: -340 }] };
@@ -1636,14 +1910,18 @@ const web: Api = {
   },
   async appRestart() {},
   mcUploadMod: async (server, file) => {
-    await webCall("/api/upload/mc_upload_mod", file, { "Content-Type": "application/java-archive", "x-filename": file.name, "x-server": server });
+    await webCall("/api/upload/mc_upload_mod", file, { "Content-Type": "application/java-archive", "x-filename": safeFileName(file.name), "x-server": server });
   },
   async openUrl(url) {
+    if (!/^https?:\/\//i.test(url)) throw "Only web links (http/https) can be opened.";
     window.open(url, "_blank", "noopener");
   },
 };
 
 export const api: Api = inWeb ? web : inTauri ? real : mock;
+
+/** Mod file names: only plain letters, digits and . _ + - (spaces, accents and brackets become _). */
+export const safeFileName = (n: string) => n.replace(/[^A-Za-z0-9._+-]/g, "_");
 
 export function errorText(e: unknown): string {
   if (typeof e === "string") return e;

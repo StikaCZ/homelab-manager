@@ -55,17 +55,19 @@ export function RustPluginsView({ service, onOpenUrl }: Props) {
       setHits(null);
       return;
     }
+    let stale = false; // an older, slower search mustn't replace newer results
     const t = setTimeout(async () => {
       try {
         const res = JSON.parse(await api.rustSearch(q, 1));
+        if (stale) return;
         setHits(res.data ?? []);
         setTotal(res.total ?? 0);
         setSearchError(null);
       } catch (e) {
-        setSearchError(`Couldn't search uMod: ${errorText(e)}`);
+        if (!stale) setSearchError(`Couldn't search uMod: ${errorText(e)}`);
       }
     }, 450);
-    return () => clearTimeout(t);
+    return () => { stale = true; clearTimeout(t); };
   }, [query]);
 
   useEffect(() => {

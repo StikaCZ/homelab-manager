@@ -93,20 +93,31 @@ fn path() -> PathBuf {
 }
 
 pub fn load() -> Settings {
-    std::fs::read_to_string(path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    let p = path();
+    let Ok(text) = std::fs::read_to_string(&p) else { return Settings::default() };
+    match serde_json::from_str(&text) {
+        Ok(s) => s,
+        Err(_) => {
+            // Keep the damaged file instead of overwriting it with defaults on the next save.
+            let _ = std::fs::rename(&p, p.with_extension("json.damaged"));
+            Settings::default()
+        }
+    }
 }
 
 pub fn save(s: &Settings) -> Result<(), String> {
     let p = path();
     std::fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
-    std::fs::write(&p, serde_json::to_string_pretty(s).unwrap()).map_err(|e| format!("Couldn't save settings: {e}"))?;
+    // Write a temporary file and swap it in, so a crash mid-save can't leave half a settings file.
+    let tmp = p.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_string_pretty(s).unwrap()).map_err(|e| format!("Couldn't save settings: {e}"))?;
     // Only you can read it: it can hold your Jellyfin API key.
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600));
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
     }
-    Ok(())
+    std::fs::rename(&tmp, &p).map_err(|e| format!("Couldn't save settings: {e}"))
 }
 
 fn valid_ip(v: &str) -> bool {
@@ -224,7 +235,7 @@ pub(crate) fn is_home_ip(a: &str) -> bool {
 /// Ask the server for its real addresses (to spot a changed address).
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn settings_probe() -> Result<Probe, String> {
-    let out = ssh::run("hostname; hostname -I 2>/dev/null || ip -4 -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | tr '\\n' ' '; echo; tailscale ip -4 2>/dev/null | head -1; true".into()).await?;
+    let out = ssh::run("hostname; { hostname -I 2>/dev/null || ip -4 -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1; } | tr '\\n' ' '; echo; tailscale ip -4 2>/dev/null | head -1; true".into()).await?;
     let mut lines = out.lines();
     let hostname = lines.next().unwrap_or("").trim().to_string();
     let addresses = lines.next().unwrap_or("").split_whitespace().filter(|a| is_home_ip(a)).map(String::from).collect();

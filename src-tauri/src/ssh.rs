@@ -14,6 +14,27 @@ pub fn host() -> String {
     crate::settings::load().ssh_host
 }
 
+/// Longest any server command may take before the app stops waiting (backups and updates can be slow).
+const DEFAULT_LIMIT_SECS: u64 = 30 * 60;
+
+thread_local! {
+    /// Time limit for commands run on this (blocking-pool) thread.
+    static LIMIT: std::cell::Cell<u64> = const { std::cell::Cell::new(DEFAULT_LIMIT_SECS) };
+}
+
+/// Like `run`, but gives up after `secs` (for quick checks the app repeats, so a stuck server
+/// never leaves a spinner going or piles up waiting commands).
+pub async fn run_limited(remote: String, secs: u64) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        LIMIT.with(|l| l.set(secs));
+        let r = run_blocking(&remote, None);
+        LIMIT.with(|l| l.set(DEFAULT_LIMIT_SECS));
+        r
+    })
+    .await
+    .map_err(|e| format!("Internal error: {e}"))?
+}
+
 /// Run `remote` on the server and return its stdout.
 pub async fn run(remote: String) -> Result<String, String> {
     tokio::task::spawn_blocking(move || run_blocking(&remote, None))
@@ -162,7 +183,28 @@ fn run_once(host: &str, remote: &str, stdin: Option<&[u8]>, shared: bool) -> Res
         }
         _ => None,
     };
-    let out = child.wait_with_output().map_err(|e| format!("ssh failed: {e}"))?;
+    // Watchdog: if the command hangs, stop it after the time limit instead of waiting forever.
+    // (The process isn't reaped until wait_with_output returns, so its pid can't be reused meanwhile.)
+    let limit = LIMIT.with(|l| l.get());
+    let pid = child.id();
+    let timed_out = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (done, done_rx) = std::sync::mpsc::channel::<()>();
+    let watchdog = {
+        let timed_out = timed_out.clone();
+        std::thread::spawn(move || {
+            if let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = done_rx.recv_timeout(std::time::Duration::from_secs(limit)) {
+                timed_out.store(true, std::sync::atomic::Ordering::SeqCst);
+                let _ = Command::new("kill").arg("-TERM").arg(pid.to_string()).status();
+            }
+        })
+    };
+    let out = child.wait_with_output();
+    let _ = done.send(());
+    let _ = watchdog.join();
+    if timed_out.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err(format!("The server took too long to answer (over {} so the app stopped waiting. Try again; if it keeps happening, the server may be overloaded.", if limit >= 120 { format!("{} minutes),", limit / 60) } else { format!("{limit} seconds),") }));
+    }
+    let out = out.map_err(|e| format!("ssh failed: {e}"))?;
     if let Some(w) = writer {
         if let Ok(Err(e)) = w.join() {
             if out.status.success() {

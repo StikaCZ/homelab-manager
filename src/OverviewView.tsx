@@ -69,7 +69,7 @@ export function OverviewView({ service: s, busy, usage, hasPlayers, hasMods, onA
         {isUp ? (
           <>
             <button className={`btn ${confirmStop ? "danger" : ""}`} disabled={off} onClick={() => (confirmStop ? (setConfirmStop(false), onAction("stop")) : setConfirmStop(true))}>
-              {busy === "stop" ? <span className="spinner" /> : <Square size={13} />} {confirmStop ? "Click again to stop" : "Stop"}
+              {busy === "stop" ? <span className="spinner" /> : <Square size={13} />} {confirmStop ? "Confirm stop" : "Stop"}
             </button>
             <button className="btn" disabled={off} onClick={() => onAction("restart")}>
               {busy === "restart" ? <span className="spinner" /> : <RotateCw size={13} />} Restart

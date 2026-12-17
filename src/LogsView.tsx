@@ -77,8 +77,9 @@ export function LogsView({ service }: Props) {
         searchRef.current?.focus();
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // Capture phase: runs before the panel's own Esc handler, so Esc clears the search instead of closing.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [query]);
 
   const parsed = useMemo(() => (raw ? parseLines(raw) : []), [raw]);

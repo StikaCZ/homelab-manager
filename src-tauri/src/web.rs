@@ -17,7 +17,7 @@ use argon2::password_hash::rand_core::{OsRng, RngCore};
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -36,8 +36,9 @@ struct AppState {
     sessions: Mutex<HashMap<String, u64>>,
     /// Serialises password checks so guessing is slow.
     login_lock: tokio::sync::Mutex<()>,
-    /// Wrong passwords in a row (each one makes the next try wait longer).
-    failures: std::sync::atomic::AtomicU32,
+    /// Wrong passwords in a row from each device (each one makes that device's next try wait longer).
+    /// Per device, so someone guessing on the network can't lock you out.
+    failures: Mutex<HashMap<std::net::IpAddr, u32>>,
 }
 
 /// When the app started: the first password can only be chosen soon after a start,
@@ -178,19 +179,30 @@ async fn auth_setup(State(state): State<Shared>, Json(body): Json<PasswordBody>)
     session_response(&state)
 }
 
-async fn auth_login(State(state): State<Shared>, Json(body): Json<PasswordBody>) -> Response {
-    let _guard = state.login_lock.lock().await;
-    let stored = std::fs::read_to_string(password_file()).unwrap_or_default();
-    let ok = PasswordHash::new(stored.trim()).is_ok_and(|h| Argon2::default().verify_password(body.password.as_bytes(), &h).is_ok());
-    use std::sync::atomic::Ordering;
+async fn auth_login(State(state): State<Shared>, ConnectInfo(addr): ConnectInfo<std::net::SocketAddr>, Json(body): Json<PasswordBody>) -> Response {
+    let ip = addr.ip();
+    let ok = {
+        // Checks run one at a time (so guessing is slow), but the lock is let go before any waiting below.
+        let _guard = state.login_lock.lock().await;
+        let stored = std::fs::read_to_string(password_file()).unwrap_or_default();
+        PasswordHash::new(stored.trim()).is_ok_and(|h| Argon2::default().verify_password(body.password.as_bytes(), &h).is_ok())
+    };
     if !ok {
-        let n = state.failures.fetch_add(1, Ordering::SeqCst) + 1;
-        // 2 s, then longer and longer after 5 wrong tries in a row (up to a minute each).
+        let n = {
+            let mut f = state.failures.lock().unwrap();
+            if f.len() > 10_000 {
+                f.clear();
+            }
+            let n = f.entry(ip).or_insert(0);
+            *n += 1;
+            *n
+        };
+        // 2 s, then longer and longer after 5 wrong tries in a row from this device (up to a minute each).
         let wait = if n <= 5 { 2 } else { (2u64 << (n - 5).min(5)).min(60) };
         tokio::time::sleep(Duration::from_secs(wait)).await;
         return err(StatusCode::UNAUTHORIZED, "Wrong password.");
     }
-    state.failures.store(0, Ordering::SeqCst);
+    state.failures.lock().unwrap().remove(&ip);
     session_response(&state)
 }
 
@@ -587,6 +599,43 @@ async fn dispatch(name: &str, a: Value) -> Result<Value, String> {
         "live_map_setup" => res(crate::livemap::live_map_setup(arg(&a, "id")?).await),
         "live_map_render" => res(crate::livemap::live_map_render(arg(&a, "id")?, arg(&a, "what")?).await),
         "mc_border" => res(crate::border::mc_border(arg(&a, "id")?).await),
+        "economy_report" => res(crate::economy::economy_report(arg(&a, "id")?, arg(&a, "days")?).await),
+        "economy_available" => res(crate::economy::economy_available(arg(&a, "id")?).await),
+        "economy_mods" => res(crate::economy::economy_mods(arg(&a, "id")?).await),
+        "playtime_get" => res(crate::playtime::playtime_get().await),
+        "playtime_set" => res(crate::playtime::playtime_set(arg(&a, "config")?).await),
+        "shop_get" => res(crate::shopedit::shop_get(arg(&a, "id")?).await),
+        "shop_settings_set" => res(crate::shopedit::shop_settings_set(arg(&a, "id")?, arg(&a, "settings")?).await),
+        "shop_prices_set" => res(crate::shopedit::shop_prices_set(arg(&a, "id")?, arg(&a, "changes")?).await),
+        "shop_category_set" => res(crate::shopedit::shop_category_set(arg(&a, "id")?, arg(&a, "name")?, arg(&a, "icon")?, arg(&a, "enabled")?).await),
+        "shop_rules_set" => res(crate::shopedit::shop_rules_set(arg(&a, "id")?, arg(&a, "rules")?).await),
+        "shop_prices_preview" => res(crate::shopedit::shop_prices_preview(arg(&a, "id")?, arg(&a, "changes")?, arg(&a, "rules")?).await),
+        "shop_rarity" => res(crate::shopedit::shop_rarity(arg(&a, "id")?, arg(&a, "rules")?).await),
+        "shop_rarity_adjust" => res(crate::shopedit::shop_rarity_adjust(arg(&a, "id")?, arg(&a, "rules")?).await),
+        "shop_rarity_rebase" => res(crate::shopedit::shop_rarity_rebase(arg(&a, "id")?).await),
+        "extras_get" => res(crate::shopedit::extras_get().await),
+        "shop_sales" => res(crate::shoptools::shop_sales(arg(&a, "id")?).await),
+        "shop_item_info" => res(crate::shoptools::shop_item_info(arg(&a, "id")?, arg(&a, "item")?).await),
+        "shop_history" => res(crate::shoptools::shop_history(arg(&a, "id")?).await),
+        "shop_history_restore" => res(crate::shoptools::shop_history_restore(arg(&a, "id")?, arg(&a, "file")?).await),
+        "shop_profiles" => res(crate::shoptools::shop_profiles(arg(&a, "id")?).await),
+        "shop_profile_save" => res(crate::shoptools::shop_profile_save(arg(&a, "id")?, arg(&a, "name")?).await),
+        "shop_profile_apply" => res(crate::shoptools::shop_profile_apply(arg(&a, "id")?, arg(&a, "name")?).await),
+        "shop_profile_delete" => res(crate::shoptools::shop_profile_delete(arg(&a, "id")?, arg(&a, "name")?).await),
+        "shop_item_add" => res(crate::shoptools::shop_item_add(arg(&a, "id")?, arg(&a, "item")?, arg(&a, "category")?, arg(&a, "buy")?, arg(&a, "sell")?).await),
+        "shop_category_rename" => res(crate::shoptools::shop_category_rename(arg(&a, "id")?, arg(&a, "key")?, arg(&a, "label")?).await),
+        "shop_categories_order" => res(crate::shoptools::shop_categories_order(arg(&a, "id")?, arg(&a, "keys")?).await),
+        "rare_get" => res(crate::shoptools::rare_get().await),
+        "rare_item_set" => res(crate::shoptools::rare_item_set(arg(&a, "item")?, arg(&a, "group")?).await),
+        "rare_black_market_set" => res(crate::shoptools::rare_black_market_set(arg(&a, "item")?, arg(&a, "allowed")?).await),
+        "system_updates_get" => res(crate::system::system_updates_get(arg(&a, "refresh")?).await),
+        "system_updates_install" => res(crate::system::system_updates_install().await),
+        "system_reboot" => res(crate::system::system_reboot(arg(&a, "minutes")?).await),
+        "system_reboot_cancel" => res(crate::system::system_reboot_cancel().await),
+        "extras_set" => res(crate::shopedit::extras_set(arg(&a, "extras")?).await),
+        "mod_config_list" => res(crate::modconfig::mod_config_list(arg(&a, "id")?).await),
+        "mod_config_read" => res(crate::modconfig::mod_config_read(arg(&a, "id")?, arg(&a, "path")?).await),
+        "mod_config_write" => res(crate::modconfig::mod_config_write(arg(&a, "id")?, arg(&a, "path")?, arg(&a, "text")?).await),
         "mc_border_set" => res(crate::border::mc_border_set(arg(&a, "id")?, arg(&a, "x")?, arg(&a, "z")?, arg(&a, "size")?, arg(&a, "seconds")?).await),
         "gamewatch_get" => res(crate::gamewatch::gamewatch_get().await),
         "gamewatch_set" => res(crate::gamewatch::gamewatch_set(arg(&a, "config")?).await),
@@ -699,7 +748,7 @@ pub async fn serve() {
     if !has_password() {
         println!("Open it in a browser to choose your password.");
     }
-    axum::serve(listener, app).with_graceful_shutdown(shutdown_signal()).await.expect("Web server stopped");
+    axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).with_graceful_shutdown(shutdown_signal()).await.expect("Web server stopped");
     println!("Homelab Manager (web) stopped.");
 }
 

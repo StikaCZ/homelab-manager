@@ -1,0 +1,27 @@
+{
+  "_about": "What unlocks each rare-shop group (normal price in /shop; locked players can still use the Black Market at a higher price). Each group unlocks when ANY one of its 'need' options is done; inside an option, every step is needed. Steps: [\"mined\"|\"killed\"|\"crafted\"|\"used\", item or mob id] (the game's own statistics, counted for that player) or [\"adv\", advancement id] (granted by the game, also to players who were there). Only things a player did themselves count - a friend handing items over never does. Apply with: python3 build_unlocks.py (on the server).",
+  "groups": {
+    "diamond":   {"how": "mine a diamond yourself",
+                  "need": [[["mined", "diamond_ore"]], [["mined", "deepslate_diamond_ore"]]]},
+    "netherite": {"how": "mine ancient debris yourself",
+                  "need": [[["mined", "ancient_debris"]]]},
+    "elytra":    {"how": "reach an End city",
+                  "need": [[["adv", "end/find_end_city"]]]},
+    "totem":     {"how": "kill an evoker or win a village raid",
+                  "need": [[["killed", "evoker"]], [["adv", "adventure/hero_of_the_village"]]]},
+    "mace":      {"how": "explore a trial chamber or kill a breeze",
+                  "need": [[["adv", "adventure/minecraft_trials_edition"]], [["killed", "breeze"]]]},
+    "wither":    {"how": "fight the Wither (be there when it's summoned, or kill it)",
+                  "need": [[["adv", "nether/summon_wither"]], [["killed", "wither"]]]},
+    "dragon":    {"how": "beat the Ender Dragon (be there when it dies)",
+                  "need": [[["adv", "end/kill_dragon"]]]},
+    "ocean":     {"how": "fight at an ocean monument (kill a guardian)",
+                  "need": [[["killed", "guardian"]], [["killed", "elder_guardian"]]]},
+    "sniffer":   {"how": "brush suspicious sand or gravel",
+                  "need": [[["used", "brush"]]]},
+    "echo":      {"how": "kill a mob near a sculk catalyst (ancient city)",
+                  "need": [[["adv", "adventure/kill_mob_near_sculk_catalyst"]]]},
+    "shulker":   {"how": "kill a shulker or reach an End city",
+                  "need": [[["killed", "shulker"]], [["adv", "end/find_end_city"]]]}
+  }
+}

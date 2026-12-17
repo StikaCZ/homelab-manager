@@ -16,9 +16,10 @@ export function StartGuard({ target, check, onConfirm, onStartAnyway, onCancel }
   const [picked, setPicked] = useState<Set<string>>(new Set(check.suggested));
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onCancel();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // Capture phase + preventDefault: Esc closes only this dialog, not the panel behind it.
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); onCancel(); } };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [onCancel]);
 
   const freed = check.candidates.filter((c) => picked.has(c.service.id)).reduce((t, c) => t + c.memUsed, 0);

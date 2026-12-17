@@ -1,9 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Gauge, Package, Puzzle } from "lucide-react";
 import { api, errorText } from "./api";
 import { bytes } from "./format";
 import * as modrinth from "./modrinth";
 import { buildModpack, packBytes, type Modpack, type PackKind } from "./modpack";
+import { addresses } from "./appSettings";
+import { joinLanPort } from "./JoinBox";
+import { ModConfigEditor } from "./ModConfigEditor";
 import type { McInfo, McMod, OldMods, Service } from "./types";
 
 interface Props {
@@ -57,6 +60,8 @@ export function ModsView({ service, onRestart, restarting }: Props) {
   const [pack, setPack] = useState<Modpack | null>(null);
   const [clash, setClash] = useState<Clash | null>(null);
   const [packName, setPackName] = useState(() => localStorage.getItem("hm-modpack-name") ?? "");
+  const [packSettings, setPackSettings] = useState(() => localStorage.getItem("hm-modpack-settings") !== "off");
+  const [packServers, setPackServers] = useState(() => localStorage.getItem("hm-modpack-servers") !== "off");
   const wasRestarting = useRef(restarting);
 
   async function load() {
@@ -104,17 +109,19 @@ export function ModsView({ service, onRestart, restarting }: Props) {
   // Search Modrinth (debounced). An empty search shows the most popular mods.
   useEffect(() => {
     if (!info) return;
+    let stale = false; // an older, slower search mustn't replace newer results
     const t = setTimeout(async () => {
       try {
         const r = await modrinth.search(query.trim(), info.loader, info.gameVersion, { category, sort: sort || undefined });
+        if (stale) return;
         setHits(r.hits);
         setTotal(r.total_hits);
         setSearchError(null);
       } catch (e) {
-        setSearchError(`Couldn't reach Modrinth: ${errorText(e)}`);
+        if (!stale) setSearchError(`Couldn't reach Modrinth: ${errorText(e)}`);
       }
     }, query ? 400 : 0);
-    return () => clearTimeout(t);
+    return () => { stale = true; clearTimeout(t); };
   }, [query, info, category, sort]);
 
   /** A .mrpack players import in the Modrinth App or Prism Launcher to get a matching game.
@@ -137,12 +144,29 @@ export function ModsView({ service, onRestart, restarting }: Props) {
     }
   }
 
+  /** Addresses that go into the players' Multiplayer list: the internet one (playit.gg) and the home one. */
+  const joinServers = useMemo(() => {
+    const label = packName.trim() || service.name;
+    const out: { name: string; ip: string }[] = [];
+    const pub = localStorage.getItem("homelab.publicAddress." + service.id);
+    if (pub) out.push({ name: label, ip: pub });
+    const port = joinLanPort(service.id) ?? Number(service.ports.find((p) => p.endsWith("/tcp"))?.split("/")[0]);
+    const { lanIp } = addresses();
+    if (lanIp && port) out.push({ name: pub ? `${label} (home network)` : label, ip: port === 25565 ? lanIp : `${lanIp}:${port}` });
+    return out;
+  }, [packName, service]);
+
   async function savePack() {
     if (!pack) return;
     const name = packName.trim() || `Minecraft ${pack.gameVersion}`;
     localStorage.setItem("hm-modpack-name", name);
+    localStorage.setItem("hm-modpack-settings", packSettings ? "on" : "off");
+    localStorage.setItem("hm-modpack-servers", packServers ? "on" : "off");
     try {
-      const { bytes, fileName } = packBytes(pack, pack.kind === "optimized" && !/optimi[sz]ed/i.test(name) ? `${name} Optimized` : name);
+      const { bytes, fileName } = packBytes(pack, pack.kind === "optimized" && !/optimi[sz]ed/i.test(name) ? `${name} Optimized` : name, {
+        settings: packSettings,
+        servers: packServers ? joinServers : [],
+      });
       if (!(await api.saveFile(fileName, bytes))) return;
       setNotice(`Saved ${fileName}. Players open it in the Modrinth App (+ → Import from file) or Prism Launcher (Add Instance → Import), then join.`);
       setPack(null);
@@ -375,6 +399,21 @@ export function ModsView({ service, onRestart, restarting }: Props) {
           {pack.unknown.length > 0 && (
             <p className="small subtle">Not on Modrinth, so not in the pack (players add these by hand): {pack.unknown.join(", ")}</p>
           )}
+          <div className="modpack-extras">
+            <label className="small check">
+              <input type="checkbox" checked={packSettings} onChange={(e) => setPackSettings(e.target.checked)} />
+              <span>
+                <strong>Good starting settings</strong>: render distance {pack.kind === "optimized" ? 12 : 10}, 120 FPS cap, fewer particles, smoother biome edges, no auto-jump, and no first-time tutorial or warning screens. Players can still change anything.
+              </span>
+            </label>
+            <label className="small check">
+              <input type="checkbox" checked={packServers} disabled={joinServers.length === 0} onChange={(e) => setPackServers(e.target.checked)} />
+              <span>
+                <strong>Add the server to the Multiplayer list</strong>
+                {joinServers.length ? <>: {joinServers.map((j) => <code key={j.ip}>{j.ip}</code>).reduce<ReactNode[]>((a, c, i) => (i ? [...a, " and ", c] : [c]), [])}. Players just click it.</> : " (no address known yet: set your server address in Settings, or turn on internet access in Overview)."}
+              </span>
+            </label>
+          </div>
           <div className="modpack-save">
             <label className="small">
               Name in the launcher
@@ -462,6 +501,11 @@ export function ModsView({ service, onRestart, restarting }: Props) {
           })}
         </ul>
       )}
+
+      <details className="settings-group">
+        <summary><h3 className="maint-heading">Mod settings</h3><span className="subtle small">edit any mod's config file</span></summary>
+        <ModConfigEditor id={service.id} onChanged={() => setChanged(true)} />
+      </details>
 
       <div className="add-head">
         <h3 className="maint-heading">Add {word}</h3>

@@ -258,6 +258,8 @@ grep -q 'temurin:{java}' compose.yaml || echo @@JAVA@@
     } else {
         String::new()
     };
+    // Warn anyone online and save the world before it stops.
+    crate::docker::prepare_minecraft_stop("minecraft").await;
     let out = ssh::run_script(format!(
         r#"
 set -u

@@ -139,7 +139,20 @@ fn parse_report(out: &str) -> DrivesReport {
             ..Default::default()
         };
         let parts: Vec<&Value> = d["children"].as_array().map(|c| c.iter().collect()).unwrap_or_default();
-        for p in std::iter::once(d).chain(parts.iter().copied()) {
+        // Everything on the disk, however deep (partitions, then LVM / encrypted / RAID volumes inside them).
+        fn all<'a>(v: &'a Value, out: &mut Vec<&'a Value>) {
+            out.push(v);
+            for c in v["children"].as_array().into_iter().flatten() {
+                all(c, out);
+            }
+        }
+        let mut everything = Vec::new();
+        all(d, &mut everything);
+        for p in everything {
+            // Part of an LVM group, RAID set, ZFS pool or encrypted volume: never a "spare" disk.
+            if matches!(p["fstype"].as_str(), Some("LVM2_member" | "linux_raid_member" | "zfs_member" | "crypto_LUKS")) {
+                drive.in_use = true;
+            }
             for m in p["mountpoints"].as_array().into_iter().flatten().filter_map(Value::as_str) {
                 drive.in_use = true;
                 if m == "/" {

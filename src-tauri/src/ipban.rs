@@ -12,11 +12,11 @@ use serde::Serialize;
 use crate::ssh;
 
 const LIST: &str = "/opt/homelab/ipbans.tsv";
-const SYNC_PATH: &str = "/opt/homelab/bin/homelab-ipbans";
+pub(crate) const SYNC_PATH: &str = "/opt/homelab/bin/homelab-ipbans";
 const MARK: &str = "# homelab-manager ipbans";
 
 /// Applies the list to the firewall. Plain bash; braces are literal.
-const SYNC: &str = r#"#!/usr/bin/env bash
+pub(crate) const SYNC: &str = r#"#!/usr/bin/env bash
 # Installed by Homelab Manager: applies /opt/homelab/ipbans.tsv to Docker's firewall chain.
 touch /opt/homelab/ipbans.tsv
 docker run --rm --net=host --cap-add NET_ADMIN --cap-add NET_RAW \
@@ -44,8 +44,8 @@ pub struct BlockedIp {
 }
 
 fn valid_ipv4(ip: &str) -> bool {
-    let p: Vec<&str> = ip.split('.').collect();
-    p.len() == 4 && p.iter().all(|x| !x.is_empty() && x.len() <= 3 && x.parse::<u8>().is_ok())
+    // Exactly how the firewall writes it: no "+1", no leading zeros.
+    ip.parse::<std::net::Ipv4Addr>().map(|a| a.to_string() == ip).unwrap_or(false)
 }
 
 /// Don't let anyone lock themselves (or Tailscale/the server) out by accident.

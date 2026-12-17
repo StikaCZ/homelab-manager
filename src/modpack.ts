@@ -8,6 +8,8 @@ import type { McInfo, McMod } from "./types";
 /** Only useful on the server, even though Modrinth says players may have them. */
 const SERVER_TOOLS = new Set([
   "chunky", "spark", "fallingtree", "veinminer", "economycraft",
+  // Server performance mods: they speed up the server, players don't need them.
+  "c2me-neoforge", "scalablelux", "clumps", "alternate-current",
   // Terrain only happens on the server; on a player's PC these can even stop the game starting.
   "terralith", "tectonic", "lithosphere", "continents", "geophilic",
 ]);
@@ -143,8 +145,64 @@ export async function buildModpack(mods: McMod[], info: McInfo, kind: PackKind =
   return { kind, gameVersion: info.gameVersion, neoforge: info.neoforge, files, entries, unknown };
 }
 
+/** Extras that go into the pack as ready-made files ("overrides"). */
+export interface PackExtras {
+  /** Good starting game settings (options.txt). */
+  settings: boolean;
+  /** Servers already in the Multiplayer list (servers.dat). */
+  servers: { name: string; ip: string }[];
+}
+
+/** Starting settings that run well and look fine on most PCs. Players can change them.
+ *  Only long-standing options.txt keys; the game ignores any it doesn't know. */
+export function optionsTxt(kind: PackKind): string {
+  const lines: Record<string, string> = {
+    renderDistance: kind === "optimized" ? "12" : "10",
+    simulationDistance: "8",
+    maxFps: "120",
+    enableVsync: "false",
+    entityDistanceScaling: "0.75",
+    biomeBlendRadius: "2",
+    mipmapLevels: "4",
+    particles: "1",
+    entityShadows: "true",
+    autoJump: "false",
+    guiScale: "0",
+    tutorialStep: "none",
+    skipMultiplayerWarning: "true",
+    joinedFirstServer: "true",
+    onboardAccessibility: "false",
+    "soundCategory_music": "0.5",
+  };
+  return Object.entries(lines).map(([k, v]) => `${k}:${v}`).join("\n") + "\n";
+}
+
+/** The Multiplayer server list (servers.dat): uncompressed NBT. */
+export function serversDat(servers: { name: string; ip: string }[]): Uint8Array {
+  const out: number[] = [];
+  const str = (s: string) => {
+    const b = new TextEncoder().encode(s);
+    out.push(b.length >> 8, b.length & 0xff, ...b);
+  };
+  const tag = (type: number, name: string) => {
+    out.push(type);
+    str(name);
+  };
+  tag(10, ""); // root compound
+  tag(9, "servers"); // list of compounds
+  out.push(10, (servers.length >>> 24) & 0xff, (servers.length >>> 16) & 0xff, (servers.length >>> 8) & 0xff, servers.length & 0xff);
+  for (const sv of servers) {
+    tag(8, "name"); str(sv.name);
+    tag(8, "ip"); str(sv.ip);
+    tag(1, "acceptTextures"); out.push(1); // use the server's resource pack without asking
+    out.push(0); // end of this server
+  }
+  out.push(0); // end of root
+  return new Uint8Array(out);
+}
+
 /** The .mrpack file itself, with the name players see in their launcher. */
-export function packBytes(pack: Modpack, name: string): { bytes: Uint8Array; fileName: string } {
+export function packBytes(pack: Modpack, name: string, extras: PackExtras = { settings: false, servers: [] }): { bytes: Uint8Array; fileName: string } {
   const title = name.trim() || `Minecraft ${pack.gameVersion}`;
   const version = `${pack.gameVersion}-${new Date().toISOString().slice(0, 10)}`;
   const index = {
@@ -157,7 +215,11 @@ export function packBytes(pack: Modpack, name: string): { bytes: Uint8Array; fil
     dependencies: { minecraft: pack.gameVersion, neoforge: pack.neoforge },
   };
   const safe = title.replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-|-$/g, "") || "modpack";
-  return { bytes: zip("modrinth.index.json", new TextEncoder().encode(JSON.stringify(index, null, 2))), fileName: `${safe}-${version}.mrpack` };
+  const files: [string, Uint8Array][] = [["modrinth.index.json", new TextEncoder().encode(JSON.stringify(index, null, 2))]];
+  // "overrides/" is copied into the player's game folder when they import the pack.
+  if (extras.settings) files.push(["overrides/options.txt", new TextEncoder().encode(optionsTxt(pack.kind))]);
+  if (extras.servers.length) files.push(["overrides/servers.dat", serversDat(extras.servers)]);
+  return { bytes: zipFiles(files), fileName: `${safe}-${version}.mrpack` };
 }
 
 // --- A zip with one uncompressed file (all a .mrpack needs).
@@ -179,27 +241,37 @@ function crc32(data: Uint8Array): number {
 }
 
 export function zip(name: string, data: Uint8Array): Uint8Array {
-  const fname = new TextEncoder().encode(name);
-  const crc = crc32(data);
-  const local = 30 + fname.length;
-  const central = 46 + fname.length;
-  const out = new Uint8Array(local + data.length + central + 22);
+  return zipFiles([[name, data]]);
+}
+
+/** A zip with several uncompressed files. */
+export function zipFiles(files: [string, Uint8Array][]): Uint8Array {
+  const enc = new TextEncoder();
+  const entries = files.map(([name, data]) => ({ fname: enc.encode(name), data, crc: crc32(data), offset: 0 }));
+  const size = entries.reduce((t, e) => t + 30 + e.fname.length + e.data.length + 46 + e.fname.length, 0) + 22;
+  const out = new Uint8Array(size);
   const v = new DataView(out.buffer);
   let o = 0;
   const u32 = (x: number) => (v.setUint32(o, x, true), (o += 4));
   const u16 = (x: number) => (v.setUint16(o, x, true), (o += 2));
-  // Local file header
-  u32(0x04034b50); u16(20); u16(0x0800); u16(0); u16(0); u16(0x21);
-  u32(crc); u32(data.length); u32(data.length); u16(fname.length); u16(0);
-  out.set(fname, o); o += fname.length;
-  out.set(data, o); o += data.length;
-  // Central directory
+  for (const e of entries) {
+    e.offset = o;
+    // Local file header
+    u32(0x04034b50); u16(20); u16(0x0800); u16(0); u16(0); u16(0x21);
+    u32(e.crc); u32(e.data.length); u32(e.data.length); u16(e.fname.length); u16(0);
+    out.set(e.fname, o); o += e.fname.length;
+    out.set(e.data, o); o += e.data.length;
+  }
   const cd = o;
-  u32(0x02014b50); u16(20); u16(20); u16(0x0800); u16(0); u16(0); u16(0x21);
-  u32(crc); u32(data.length); u32(data.length); u16(fname.length); u16(0); u16(0); u16(0); u16(0); u32(0); u32(0);
-  out.set(fname, o); o += fname.length;
-  // End of central directory
-  u32(0x06054b50); u16(0); u16(0); u16(1); u16(1); u32(central); u32(cd); u16(0);
+  for (const e of entries) {
+    // Central directory
+    u32(0x02014b50); u16(20); u16(20); u16(0x0800); u16(0); u16(0); u16(0x21);
+    u32(e.crc); u32(e.data.length); u32(e.data.length); u16(e.fname.length); u16(0); u16(0); u16(0); u16(0); u32(0); u32(e.offset);
+    out.set(e.fname, o); o += e.fname.length;
+  }
+  // End of central directory (its size is worked out before this record moves `o` on).
+  const cdSize = o - cd;
+  u32(0x06054b50); u16(0); u16(0); u16(entries.length); u16(entries.length); u32(cdSize); u32(cd); u16(0);
   return out;
 }
 

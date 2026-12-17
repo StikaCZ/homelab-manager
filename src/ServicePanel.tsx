@@ -1,9 +1,11 @@
-import { useEffect, type ReactNode } from "react";
-import { Archive, Globe, Plug, Puzzle, ScrollText, Sparkles, Users, Clapperboard, Map as MapIcon } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { ErrorBoundary } from "./ErrorBoundary";
+import { Archive, Coins, Globe, Plug, Puzzle, ScrollText, Sparkles, Users, Clapperboard, Map as MapIcon } from "lucide-react";
 import { BackupsView } from "./BackupsView";
 import { GameSettingsView } from "./GameSettingsView";
 import { MediaAdder } from "./MediaAdder";
 import { MapView } from "./MapView";
+import { EconomyView } from "./EconomyView";
 import { JellyfinView } from "./JellyfinView";
 import { LogsView } from "./LogsView";
 import { ModsView } from "./ModsView";
@@ -16,7 +18,7 @@ import { TmodView } from "./TmodView";
 import { api } from "./api";
 import type { Action, Job, Service } from "./types";
 
-export type PanelTab = "overview" | "players" | "settings" | "customise" | "media" | "mods" | "logs" | "maintenance" | "map";
+export type PanelTab = "overview" | "players" | "settings" | "customise" | "media" | "mods" | "logs" | "maintenance" | "map" | "economy";
 
 /** Games with a Map tab. */
 const HAS_MAP = new Set(["minecraft", "paper", "modpack", "rust", "terraria"]);
@@ -55,10 +57,22 @@ export function ServicePanel(p: Props) {
   const hasMods = hasModsFor(service);
   const hasPlayers = HAS_PLAYERS.has(service.id);
   const hasSettings = hasSettingsFor(service);
+  /** Minecraft servers with a shop mod (like EconomyCraft) switched on: the Economy tab. */
+  const isMinecraft = ["minecraft", "paper", "fabric", "forge", "modpack"].includes(service.id) || service.image.includes("itzg/minecraft-server");
+  const [hasEconomy, setHasEconomy] = useState(false);
+  useEffect(() => {
+    setHasEconomy(false);
+    if (!isMinecraft) return;
+    let stopped = false;
+    api.economyAvailable(service.id).then((ok) => !stopped && setHasEconomy(ok)).catch(() => {});
+    return () => {
+      stopped = true;
+    };
+  }, [service.id, isMinecraft]);
   const isJellyfin = service.id === "jellyfin";
   const hasMap = HAS_MAP.has(service.id) || service.image.includes("itzg/minecraft-server");
   const current: PanelTab =
-    (tab === "mods" && !hasMods) || (tab === "players" && !hasPlayers) || (tab === "settings" && !hasSettings) || ((tab === "customise" || tab === "media") && !isJellyfin) || (tab === "map" && !hasMap) ? "overview" : tab;
+    (tab === "mods" && !hasMods) || (tab === "players" && !hasPlayers) || (tab === "settings" && !hasSettings) || (tab === "economy" && !hasEconomy) || ((tab === "customise" || tab === "media") && !isJellyfin) || (tab === "map" && !hasMap) ? "overview" : tab;
   const art = ART[service.id] ?? DEFAULT_ART;
 
   // Esc closes, unless a child (e.g. the log search) already handled it.
@@ -90,6 +104,7 @@ export function ServicePanel(p: Props) {
           {isJellyfin && <TabButton active={current === "customise"} onClick={() => onTab("customise")}><Sparkles size={14} /> Customise</TabButton>}
           {hasSettings && <TabButton active={current === "settings"} onClick={() => onTab("settings")}><Globe size={14} /> {hasPlayers ? "World" : "Settings"}</TabButton>}
           {hasMap && <TabButton active={current === "map"} onClick={() => onTab("map")}><MapIcon size={14} /> Map</TabButton>}
+          {hasEconomy && <TabButton active={current === "economy"} onClick={() => onTab("economy")}><Coins size={14} /> Economy</TabButton>}
           {hasMods && <TabButton active={current === "mods"} onClick={() => onTab("mods")}>{service.id === "rust" || service.id === "paper" ? <><Plug size={14} /> Plugins</> : <><Puzzle size={14} /> Mods</>}</TabButton>}
           <TabButton active={current === "logs"} onClick={() => onTab("logs")}><ScrollText size={14} /> Logs</TabButton>
           <TabButton active={current === "maintenance"} onClick={() => onTab("maintenance")}>
@@ -97,12 +112,15 @@ export function ServicePanel(p: Props) {
           </TabButton>
         </nav>
 
+        <ErrorBoundary key={current} onClose={onClose}>
         {current === "overview" ? (
           <OverviewView service={service} busy={busy} usage={p.usage} hasPlayers={hasPlayers} hasMods={hasMods} onAction={p.onAction} onOpen={p.onOpen} onTab={onTab} onRemove={p.onRemove} />
         ) : current === "logs" ? (
           <LogsView service={service} />
         ) : current === "map" ? (
           <MapView service={service} />
+        ) : current === "economy" ? (
+          <EconomyView service={service} />
         ) : current === "customise" ? (
           <JellyfinView />
         ) : current === "media" ? (
@@ -124,6 +142,7 @@ export function ServicePanel(p: Props) {
         ) : (
           <BackupsView service={service} busy={busy} onSwitchVersion={p.onSwitchVersion} onBackup={p.onBackup} onRestore={p.onRestore} />
         )}
+        </ErrorBoundary>
       </section>
     </div>
   );

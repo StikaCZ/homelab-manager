@@ -25,6 +25,8 @@ export interface Version {
   id: string;
   project_id: string;
   version_number: string;
+  /** "release", "beta" or "alpha". */
+  version_type?: string;
   files: ModFile[];
   dependencies: { project_id: string | null; version_id: string | null; dependency_type: string }[];
 }
@@ -97,7 +99,8 @@ export async function latestVersion(projectId: string, loader: string, gameVersi
   const loaders = loader === "paper" ? PLUGIN_LOADERS : [loader];
   const q = new URLSearchParams({ loaders: JSON.stringify(loaders), game_versions: JSON.stringify([gameVersion]) });
   const versions = await get<Version[]>(`/project/${encodeURIComponent(projectId)}/version?${q}`);
-  return versions[0] ?? null;
+  // Newest stable build; only use a beta/alpha when the mod has no stable one for this version.
+  return versions.find((v) => v.version_type === "release") ?? versions[0] ?? null;
 }
 
 export function primaryFile(v: Version): ModFile | undefined {

@@ -108,7 +108,7 @@ if m:
 
 # --- Rust (Steam build) and forced-wipe day --------------------------------------
 rust_running = sh(["docker", "inspect", "-f", "{{.State.Running}}", "rust"]).strip()
-if rust_running:
+if rust_running == "true":
     try:
         acf = sh(["docker", "exec", "rust", "sh", "-c", "cat /steamcmd/rust/steamapps/appmanifest_258550.acf 2>/dev/null"])
         local = re.search(r'"buildid"\s+"(\d+)"', acf)

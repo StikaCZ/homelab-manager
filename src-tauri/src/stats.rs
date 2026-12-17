@@ -53,7 +53,7 @@ echo '##docker'; docker stats --no-stream --format '{{json .}}'";
 
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn get_stats() -> Result<Stats, String> {
-    let out = ssh::run(SCRIPT.into()).await?;
+    let out = ssh::run_limited(SCRIPT.into(), 60).await?;
     Ok(parse(&out))
 }
 

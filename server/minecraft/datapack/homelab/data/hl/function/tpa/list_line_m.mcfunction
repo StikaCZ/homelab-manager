@@ -1,0 +1,1 @@
+$tellraw @a[tag=hl.asker] [{"text":" > ","color":"gray"},{"selector":"@s","color":"aqua","underlined":true,"click_event":{"action":"run_command","command":"/trigger tpa set $(id)"},"hover_event":{"action":"show_text","value":"Ask to teleport to this player"}}]

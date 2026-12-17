@@ -1,0 +1,979 @@
+{
+ "tpCost": 1000,
+ "groups": [
+  {
+   "key": "diamond",
+   "name": "Diamond gear",
+   "how": "mine a diamond yourself",
+   "tag": "hl.e.diamond",
+   "need": [
+    [
+     [
+      "mined",
+      "diamond_ore"
+     ]
+    ],
+    [
+     [
+      "mined",
+      "deepslate_diamond_ore"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/diamond"
+  },
+  {
+   "key": "netherite",
+   "name": "Netherite",
+   "how": "mine ancient debris yourself",
+   "tag": "hl.e.netherite",
+   "need": [
+    [
+     [
+      "mined",
+      "ancient_debris"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/netherite"
+  },
+  {
+   "key": "elytra",
+   "name": "Elytra",
+   "how": "reach an End city",
+   "tag": "hl.e.elytra",
+   "need": [
+    [
+     [
+      "adv",
+      "end/find_end_city"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/elytra"
+  },
+  {
+   "key": "totem",
+   "name": "Totem of Undying",
+   "how": "kill an evoker or win a village raid",
+   "tag": "hl.e.totem",
+   "need": [
+    [
+     [
+      "killed",
+      "evoker"
+     ]
+    ],
+    [
+     [
+      "adv",
+      "adventure/hero_of_the_village"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/totem"
+  },
+  {
+   "key": "mace",
+   "name": "Mace",
+   "how": "explore a trial chamber or kill a breeze",
+   "tag": "hl.e.mace",
+   "need": [
+    [
+     [
+      "adv",
+      "adventure/minecraft_trials_edition"
+     ]
+    ],
+    [
+     [
+      "killed",
+      "breeze"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/mace"
+  },
+  {
+   "key": "wither",
+   "name": "Wither, beacon & god apple",
+   "how": "fight the Wither (be there when it's summoned, or kill it)",
+   "tag": "hl.e.wither",
+   "need": [
+    [
+     [
+      "adv",
+      "nether/summon_wither"
+     ]
+    ],
+    [
+     [
+      "killed",
+      "wither"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/wither"
+  },
+  {
+   "key": "dragon",
+   "name": "Dragon items",
+   "how": "beat the Ender Dragon (be there when it dies)",
+   "tag": "hl.e.dragon",
+   "need": [
+    [
+     [
+      "adv",
+      "end/kill_dragon"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/dragon"
+  },
+  {
+   "key": "ocean",
+   "name": "Ocean treasure",
+   "how": "fight at an ocean monument (kill a guardian)",
+   "tag": "hl.e.ocean",
+   "need": [
+    [
+     [
+      "killed",
+      "guardian"
+     ]
+    ],
+    [
+     [
+      "killed",
+      "elder_guardian"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/ocean"
+  },
+  {
+   "key": "sniffer",
+   "name": "Sniffer egg",
+   "how": "brush suspicious sand or gravel",
+   "tag": "hl.e.sniffer",
+   "need": [
+    [
+     [
+      "used",
+      "brush"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/sniffer"
+  },
+  {
+   "key": "echo",
+   "name": "Echo shard",
+   "how": "kill a mob near a sculk catalyst (ancient city)",
+   "tag": "hl.e.echo",
+   "need": [
+    [
+     [
+      "adv",
+      "adventure/kill_mob_near_sculk_catalyst"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/echo"
+  },
+  {
+   "key": "shulker",
+   "name": "Shulker shell",
+   "how": "kill a shulker or reach an End city",
+   "tag": "hl.e.shulker",
+   "need": [
+    [
+     [
+      "killed",
+      "shulker"
+     ]
+    ],
+    [
+     [
+      "adv",
+      "end/find_end_city"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/shulker"
+  },
+  {
+   "key": "trims",
+   "name": "Smithing templates",
+   "how": "copy that template yourself (craft it)",
+   "each": true
+  }
+ ],
+ "items": [
+  {
+   "id": "minecraft:diamond",
+   "name": "Diamond",
+   "group": 0,
+   "tag": "hl.e.diamond",
+   "base": 420,
+   "dynamic": true,
+   "stack": 64
+  },
+  {
+   "id": "minecraft:diamond_block",
+   "name": "Diamond Block",
+   "group": 0,
+   "tag": "hl.e.diamond",
+   "base": 3800,
+   "dynamic": true,
+   "stack": 64
+  },
+  {
+   "id": "minecraft:diamond_helmet",
+   "name": "Diamond Helmet",
+   "group": 0,
+   "tag": "hl.e.diamond",
+   "base": 2100,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:diamond_chestplate",
+   "name": "Diamond Chestplate",
+   "group": 0,
+   "tag": "hl.e.diamond",
+   "base": 3350,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:diamond_leggings",
+   "name": "Diamond Leggings",
+   "group": 0,
+   "tag": "hl.e.diamond",
+   "base": 2950,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:diamond_boots",
+   "name": "Diamond Boots",
+   "group": 0,
+   "tag": "hl.e.diamond",
+   "base": 1700,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:diamond_sword",
+   "name": "Diamond Sword",
+   "group": 0,
+   "tag": "hl.e.diamond",
+   "base": 840,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:diamond_pickaxe",
+   "name": "Diamond Pickaxe",
+   "group": 0,
+   "tag": "hl.e.diamond",
+   "base": 1250,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:diamond_axe",
+   "name": "Diamond Axe",
+   "group": 0,
+   "tag": "hl.e.diamond",
+   "base": 1250,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:diamond_shovel",
+   "name": "Diamond Shovel",
+   "group": 0,
+   "tag": "hl.e.diamond",
+   "base": 425,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:diamond_hoe",
+   "name": "Diamond Hoe",
+   "group": 0,
+   "tag": "hl.e.diamond",
+   "base": 845,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:diamond_spear",
+   "name": "Diamond Spear",
+   "group": 0,
+   "tag": "hl.e.diamond",
+   "base": 425,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:diamond_horse_armor",
+   "name": "Diamond Horse Armor",
+   "group": 0,
+   "tag": "hl.e.diamond",
+   "base": 1500,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:diamond_nautilus_armor",
+   "name": "Diamond Nautilus Armor",
+   "group": 0,
+   "tag": "hl.e.diamond",
+   "base": 3450,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:netherite_ingot",
+   "name": "Netherite Ingot",
+   "group": 1,
+   "tag": "hl.e.netherite",
+   "base": 3000,
+   "dynamic": true,
+   "stack": 64
+  },
+  {
+   "id": "minecraft:netherite_block",
+   "name": "Netherite Block",
+   "group": 1,
+   "tag": "hl.e.netherite",
+   "base": 27000,
+   "dynamic": true,
+   "stack": 64
+  },
+  {
+   "id": "minecraft:netherite_scrap",
+   "name": "Netherite Scrap",
+   "group": 1,
+   "tag": "hl.e.netherite",
+   "base": 700,
+   "dynamic": true,
+   "stack": 64
+  },
+  {
+   "id": "minecraft:ancient_debris",
+   "name": "Ancient Debris",
+   "group": 1,
+   "tag": "hl.e.netherite",
+   "base": 750,
+   "dynamic": true,
+   "stack": 64
+  },
+  {
+   "id": "minecraft:netherite_upgrade_smithing_template",
+   "name": "Netherite Upgrade Smithing Template",
+   "group": 1,
+   "tag": "hl.e.netherite",
+   "base": 3000,
+   "dynamic": true,
+   "stack": 64
+  },
+  {
+   "id": "minecraft:netherite_helmet",
+   "name": "Netherite Helmet",
+   "group": 1,
+   "tag": "hl.e.netherite",
+   "base": 5450,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:netherite_chestplate",
+   "name": "Netherite Chestplate",
+   "group": 1,
+   "tag": "hl.e.netherite",
+   "base": 6500,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:netherite_leggings",
+   "name": "Netherite Leggings",
+   "group": 1,
+   "tag": "hl.e.netherite",
+   "base": 6200,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:netherite_boots",
+   "name": "Netherite Boots",
+   "group": 1,
+   "tag": "hl.e.netherite",
+   "base": 5000,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:netherite_sword",
+   "name": "Netherite Sword",
+   "group": 1,
+   "tag": "hl.e.netherite",
+   "base": 4250,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:netherite_pickaxe",
+   "name": "Netherite Pickaxe",
+   "group": 1,
+   "tag": "hl.e.netherite",
+   "base": 4650,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:netherite_axe",
+   "name": "Netherite Axe",
+   "group": 1,
+   "tag": "hl.e.netherite",
+   "base": 4650,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:netherite_shovel",
+   "name": "Netherite Shovel",
+   "group": 1,
+   "tag": "hl.e.netherite",
+   "base": 3900,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:netherite_hoe",
+   "name": "Netherite Hoe",
+   "group": 1,
+   "tag": "hl.e.netherite",
+   "base": 4250,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:netherite_spear",
+   "name": "Netherite Spear",
+   "group": 1,
+   "tag": "hl.e.netherite",
+   "base": 3950,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:netherite_horse_armor",
+   "name": "Netherite Horse Armor",
+   "group": 1,
+   "tag": "hl.e.netherite",
+   "base": 5000,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:netherite_nautilus_armor",
+   "name": "Netherite Nautilus Armor",
+   "group": 1,
+   "tag": "hl.e.netherite",
+   "base": 6950,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:elytra",
+   "name": "Elytra",
+   "group": 2,
+   "tag": "hl.e.elytra",
+   "base": 15000,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:totem_of_undying",
+   "name": "Totem of Undying",
+   "group": 3,
+   "tag": "hl.e.totem",
+   "base": 2500,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:heavy_core",
+   "name": "Heavy Core",
+   "group": 4,
+   "tag": "hl.e.mace",
+   "base": 8000,
+   "dynamic": true,
+   "stack": 64
+  },
+  {
+   "id": "minecraft:mace",
+   "name": "Mace",
+   "group": 4,
+   "tag": "hl.e.mace",
+   "base": 12000,
+   "dynamic": true,
+   "stack": 1
+  },
+  {
+   "id": "minecraft:wither_skeleton_skull",
+   "name": "Wither Skeleton Skull",
+   "group": 5,
+   "tag": "hl.e.wither",
+   "base": 1500,
+   "dynamic": true,
+   "stack": 64
+  },
+  {
+   "id": "minecraft:nether_star",
+   "name": "Nether Star",
+   "group": 5,
+   "tag": "hl.e.wither",
+   "base": 10000,
+   "dynamic": true,
+   "stack": 64
+  },
+  {
+   "id": "minecraft:beacon",
+   "name": "Beacon",
+   "group": 5,
+   "tag": "hl.e.wither",
+   "base": 15000,
+   "dynamic": true,
+   "stack": 64
+  },
+  {
+   "id": "minecraft:enchanted_golden_apple",
+   "name": "Enchanted Golden Apple",
+   "group": 5,
+   "tag": "hl.e.wither",
+   "base": 10000,
+   "dynamic": true,
+   "stack": 64
+  },
+  {
+   "id": "minecraft:end_crystal",
+   "name": "End Crystal",
+   "group": 6,
+   "tag": "hl.e.dragon",
+   "base": 1500,
+   "dynamic": true,
+   "stack": 64
+  },
+  {
+   "id": "minecraft:dragon_breath",
+   "name": "Dragon Breath",
+   "group": 6,
+   "tag": "hl.e.dragon",
+   "base": 72,
+   "dynamic": true,
+   "stack": 64
+  },
+  {
+   "id": "minecraft:dragon_head",
+   "name": "Dragon Head",
+   "group": 6,
+   "tag": "hl.e.dragon",
+   "base": 5000,
+   "dynamic": true,
+   "stack": 64
+  },
+  {
+   "id": "minecraft:dragon_egg",
+   "name": "Dragon Egg",
+   "group": 6,
+   "tag": "hl.e.dragon",
+   "base": 100000,
+   "dynamic": true,
+   "stack": 64
+  },
+  {
+   "id": "minecraft:heart_of_the_sea",
+   "name": "Heart of the Sea",
+   "group": 7,
+   "tag": "hl.e.ocean",
+   "base": 3000,
+   "dynamic": true,
+   "stack": 64
+  },
+  {
+   "id": "minecraft:conduit",
+   "name": "Conduit",
+   "group": 7,
+   "tag": "hl.e.ocean",
+   "base": 6000,
+   "dynamic": true,
+   "stack": 64
+  },
+  {
+   "id": "minecraft:sniffer_egg",
+   "name": "Sniffer Egg",
+   "group": 8,
+   "tag": "hl.e.sniffer",
+   "base": 2000,
+   "dynamic": true,
+   "stack": 64
+  },
+  {
+   "id": "minecraft:echo_shard",
+   "name": "Echo Shard",
+   "group": 9,
+   "tag": "hl.e.echo",
+   "base": 400,
+   "dynamic": true,
+   "stack": 64
+  },
+  {
+   "id": "minecraft:recovery_compass",
+   "name": "Recovery Compass",
+   "group": 9,
+   "tag": "hl.e.echo",
+   "base": 3500,
+   "dynamic": true,
+   "stack": 64
+  },
+  {
+   "id": "minecraft:shulker_shell",
+   "name": "Shulker Shell",
+   "group": 10,
+   "tag": "hl.e.shulker",
+   "base": 1500,
+   "dynamic": true,
+   "stack": 64
+  },
+  {
+   "id": "minecraft:bolt_armor_trim_smithing_template",
+   "name": "Bolt Armor Trim Smithing Template",
+   "group": 11,
+   "tag": "hl.e.i.bolt_trim",
+   "base": 2700,
+   "dynamic": true,
+   "stack": 64,
+   "need": [
+    [
+     [
+      "crafted",
+      "bolt_armor_trim_smithing_template"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/i_bolt_trim"
+  },
+  {
+   "id": "minecraft:coast_armor_trim_smithing_template",
+   "name": "Coast Armor Trim Smithing Template",
+   "group": 11,
+   "tag": "hl.e.i.coast_trim",
+   "base": 1150,
+   "dynamic": true,
+   "stack": 64,
+   "need": [
+    [
+     [
+      "crafted",
+      "coast_armor_trim_smithing_template"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/i_coast_trim"
+  },
+  {
+   "id": "minecraft:dune_armor_trim_smithing_template",
+   "name": "Dune Armor Trim Smithing Template",
+   "group": 11,
+   "tag": "hl.e.i.dune_trim",
+   "base": 1150,
+   "dynamic": true,
+   "stack": 64,
+   "need": [
+    [
+     [
+      "crafted",
+      "dune_armor_trim_smithing_template"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/i_dune_trim"
+  },
+  {
+   "id": "minecraft:eye_armor_trim_smithing_template",
+   "name": "Eye Armor Trim Smithing Template",
+   "group": 11,
+   "tag": "hl.e.i.eye_trim",
+   "base": 2300,
+   "dynamic": true,
+   "stack": 64,
+   "need": [
+    [
+     [
+      "crafted",
+      "eye_armor_trim_smithing_template"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/i_eye_trim"
+  },
+  {
+   "id": "minecraft:flow_armor_trim_smithing_template",
+   "name": "Flow Armor Trim Smithing Template",
+   "group": 11,
+   "tag": "hl.e.i.flow_trim",
+   "base": 2700,
+   "dynamic": true,
+   "stack": 64,
+   "need": [
+    [
+     [
+      "crafted",
+      "flow_armor_trim_smithing_template"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/i_flow_trim"
+  },
+  {
+   "id": "minecraft:host_armor_trim_smithing_template",
+   "name": "Host Armor Trim Smithing Template",
+   "group": 11,
+   "tag": "hl.e.i.host_trim",
+   "base": 2300,
+   "dynamic": true,
+   "stack": 64,
+   "need": [
+    [
+     [
+      "crafted",
+      "host_armor_trim_smithing_template"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/i_host_trim"
+  },
+  {
+   "id": "minecraft:raiser_armor_trim_smithing_template",
+   "name": "Raiser Armor Trim Smithing Template",
+   "group": 11,
+   "tag": "hl.e.i.raiser_trim",
+   "base": 1500,
+   "dynamic": true,
+   "stack": 64,
+   "need": [
+    [
+     [
+      "crafted",
+      "raiser_armor_trim_smithing_template"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/i_raiser_trim"
+  },
+  {
+   "id": "minecraft:rib_armor_trim_smithing_template",
+   "name": "Rib Armor Trim Smithing Template",
+   "group": 11,
+   "tag": "hl.e.i.rib_trim",
+   "base": 1750,
+   "dynamic": true,
+   "stack": 64,
+   "need": [
+    [
+     [
+      "crafted",
+      "rib_armor_trim_smithing_template"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/i_rib_trim"
+  },
+  {
+   "id": "minecraft:sentry_armor_trim_smithing_template",
+   "name": "Sentry Armor Trim Smithing Template",
+   "group": 11,
+   "tag": "hl.e.i.sentry_trim",
+   "base": 1750,
+   "dynamic": true,
+   "stack": 64,
+   "need": [
+    [
+     [
+      "crafted",
+      "sentry_armor_trim_smithing_template"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/i_sentry_trim"
+  },
+  {
+   "id": "minecraft:shaper_armor_trim_smithing_template",
+   "name": "Shaper Armor Trim Smithing Template",
+   "group": 11,
+   "tag": "hl.e.i.shaper_trim",
+   "base": 1500,
+   "dynamic": true,
+   "stack": 64,
+   "need": [
+    [
+     [
+      "crafted",
+      "shaper_armor_trim_smithing_template"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/i_shaper_trim"
+  },
+  {
+   "id": "minecraft:silence_armor_trim_smithing_template",
+   "name": "Silence Armor Trim Smithing Template",
+   "group": 11,
+   "tag": "hl.e.i.silence_trim",
+   "base": 2650,
+   "dynamic": true,
+   "stack": 64,
+   "need": [
+    [
+     [
+      "crafted",
+      "silence_armor_trim_smithing_template"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/i_silence_trim"
+  },
+  {
+   "id": "minecraft:snout_armor_trim_smithing_template",
+   "name": "Snout Armor Trim Smithing Template",
+   "group": 11,
+   "tag": "hl.e.i.snout_trim",
+   "base": 1750,
+   "dynamic": true,
+   "stack": 64,
+   "need": [
+    [
+     [
+      "crafted",
+      "snout_armor_trim_smithing_template"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/i_snout_trim"
+  },
+  {
+   "id": "minecraft:spire_armor_trim_smithing_template",
+   "name": "Spire Armor Trim Smithing Template",
+   "group": 11,
+   "tag": "hl.e.i.spire_trim",
+   "base": 2300,
+   "dynamic": true,
+   "stack": 64,
+   "need": [
+    [
+     [
+      "crafted",
+      "spire_armor_trim_smithing_template"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/i_spire_trim"
+  },
+  {
+   "id": "minecraft:tide_armor_trim_smithing_template",
+   "name": "Tide Armor Trim Smithing Template",
+   "group": 11,
+   "tag": "hl.e.i.tide_trim",
+   "base": 2800,
+   "dynamic": true,
+   "stack": 64,
+   "need": [
+    [
+     [
+      "crafted",
+      "tide_armor_trim_smithing_template"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/i_tide_trim"
+  },
+  {
+   "id": "minecraft:vex_armor_trim_smithing_template",
+   "name": "Vex Armor Trim Smithing Template",
+   "group": 11,
+   "tag": "hl.e.i.vex_trim",
+   "base": 2300,
+   "dynamic": true,
+   "stack": 64,
+   "need": [
+    [
+     [
+      "crafted",
+      "vex_armor_trim_smithing_template"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/i_vex_trim"
+  },
+  {
+   "id": "minecraft:ward_armor_trim_smithing_template",
+   "name": "Ward Armor Trim Smithing Template",
+   "group": 11,
+   "tag": "hl.e.i.ward_trim",
+   "base": 2650,
+   "dynamic": true,
+   "stack": 64,
+   "need": [
+    [
+     [
+      "crafted",
+      "ward_armor_trim_smithing_template"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/i_ward_trim"
+  },
+  {
+   "id": "minecraft:wayfinder_armor_trim_smithing_template",
+   "name": "Wayfinder Armor Trim Smithing Template",
+   "group": 11,
+   "tag": "hl.e.i.wayfinder_trim",
+   "base": 1500,
+   "dynamic": true,
+   "stack": 64,
+   "need": [
+    [
+     [
+      "crafted",
+      "wayfinder_armor_trim_smithing_template"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/i_wayfinder_trim"
+  },
+  {
+   "id": "minecraft:wild_armor_trim_smithing_template",
+   "name": "Wild Armor Trim Smithing Template",
+   "group": 11,
+   "tag": "hl.e.i.wild_trim",
+   "base": 1750,
+   "dynamic": true,
+   "stack": 64,
+   "need": [
+    [
+     [
+      "crafted",
+      "wild_armor_trim_smithing_template"
+     ]
+    ]
+   ],
+   "fn": "hl:unlock/i_wild_trim"
+  }
+ ]
+}

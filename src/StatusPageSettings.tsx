@@ -104,6 +104,27 @@ export function StatusPageSettings({ services, onOpenUrl, brand }: { services: S
             </label>
           </div>
 
+          <h4 className="nightly-sub">Minecraft</h4>
+          <div className="settings-grid">
+            {([
+              ["showMap", false, "Map", "The world map from the live map (squaremap), with spawn and deaths on it."],
+              ["showDeaths", false, "Recent deaths", "Who died, how and where (names and places are hidden unless you show names). Click one to see the spot on the map."],
+              ["livePlayers", false, "Where players are now", "Shows online players on the map. Off by default: anyone with the link could find their bases."],
+            ] as const).map(([key, def, label, hint]) => {
+              const on = cfg[key] ?? def;
+              return (
+                <label key={key} className="setting">
+                  <span className="setting-label">{label} <span className="subtle">({hint})</span></span>
+                  <span className="switch">
+                    <input type="checkbox" checked={on} onChange={() => setCfg({ ...cfg, [key]: !on })} />
+                    <span className="slider" />
+                    <span className="switch-label">{on ? "On" : "Off"}</span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+
           <h4 className="nightly-sub">Look</h4>
           <div className="settings-grid">
             <div className="setting">

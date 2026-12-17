@@ -11,12 +11,12 @@ use serde::{Deserialize, Serialize};
 use crate::ssh;
 use crate::ssh::CRON_CHECK;
 
-const SCRIPT_PATH: &str = "/opt/homelab/bin/homelab-alerts";
+pub(crate) const SCRIPT_PATH: &str = "/opt/homelab/bin/homelab-alerts";
 const CONF: &str = "/opt/homelab/alerts.conf";
 const MARK: &str = "# homelab-manager alerts";
 
 /// The checker. Plain bash; no Rust formatting inside (braces are literal).
-const CHECKER: &str = r#"#!/usr/bin/env bash
+pub(crate) const CHECKER: &str = r#"#!/usr/bin/env bash
 # Installed by Homelab Manager. Checks the homelab and pushes alerts via ntfy.
 CONF=/opt/homelab/alerts.conf; STATE=/opt/homelab/alerts.state
 [ -f "$CONF" ] || exit 0
@@ -207,7 +207,8 @@ pub async fn alerts_set(enabled: bool, checks: Checks, disk_pct: u8, mem_pct: u8
 set -u
 {CRON_CHECK}
 T=$(grep -m1 '^TOPIC=' {CONF} 2>/dev/null | cut -d= -f2)
-[ -n "$T" ] || T="homelab-$(openssl rand -hex 12)"
+[ -n "$T" ] || T="homelab-$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
+[ ${{#T}} -ge 30 ] || {{ echo "Couldn't make a private alert topic." >&2; exit 1; }}
 umask 077
 cat > {CONF} <<EOF
 NTFY_URL=https://ntfy.sh

@@ -174,7 +174,9 @@ fn split_ts(line: &str) -> (&str, &str) {
 
 /// Text after the last "]: " (Minecraft/NeoForge log prefix), or the whole line.
 fn after_prefix(msg: &str) -> &str {
-    msg.rfind("]: ").map(|i| &msg[i + 3..]).unwrap_or(msg).trim()
+    let m = msg.rfind("]: ").map(|i| &msg[i + 3..]).unwrap_or(msg).trim();
+    // Newer Minecraft writes server messages as "System chat: Bob joined the game".
+    m.strip_prefix("System chat: ").unwrap_or(m)
 }
 
 fn newest_first(mut events: Vec<Event>) -> Vec<Event> {
@@ -445,7 +447,7 @@ async fn mc_snapshot() -> Result<Snapshot, String> {
     } else if rcon.contains("##RCONOFF##") {
         snap.notes.push("RCON is off, so the live list and kick/ban buttons can't work yet. Turn it on in server.properties (enable-rcon=true and an rcon.password), then restart once.".into());
         snap.actions.clear();
-    } else if rcon.contains("##RCONAUTH##") || rcon.contains("Error") || rcon.contains("refused") {
+    } else if rcon.contains("##RCONAUTH##") || (!rsection(rcon, "R0").contains("There are") && (rcon.contains("Error") || rcon.contains("refused"))) {
         snap.notes.push(format!("Couldn't talk to the server over RCON: {}", rcon.lines().last().unwrap_or("")));
     } else {
         snap.online = parse_mc_list(rsection(rcon, "R0"));
@@ -477,13 +479,19 @@ fn parse_mc_names(text: &str, sep: char) -> Vec<String> {
     }
     let Some((_, rest)) = text.split_once(sep) else { return vec![] };
     if text.contains("ban(s)") {
-        // one ban per line/sentence: "<Name> was banned by ..."
-        return rest
-            .split(|c| c == '\n' || c == '.')
-            .filter_map(|s| s.trim().split(" was banned").next())
-            .map(|n| n.trim().to_string())
-            .filter(|n| mc_name(n).is_ok())
-            .collect();
+        // Every "<Name> was banned by …" (entries may run together without newlines, and a reason
+        // can contain full stops), so take the word right before each " was banned".
+        let mut out: Vec<String> = Vec::new();
+        let mut from = 0;
+        while let Some(i) = rest[from..].find(" was banned") {
+            let at = from + i;
+            let name: String = rest[..at].chars().rev().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect::<Vec<_>>().into_iter().rev().collect();
+            if mc_name(&name).is_ok() && !out.contains(&name) {
+                out.push(name);
+            }
+            from = at + 1;
+        }
+        return out;
     }
     rest.split(',').map(|n| n.trim().to_string()).filter(|n| mc_name(n).is_ok()).collect()
 }
@@ -781,12 +789,24 @@ mod tests {
         assert!(parse_mc_list("There are 0 of a max of 10 players online: ").is_empty());
         assert_eq!(parse_mc_names("There are 2 whitelisted player(s): Sam, Bob", ':'), vec!["Sam", "Bob"]);
         assert_eq!(parse_mc_names("There are no whitelisted players", ':'), Vec::<String>::new());
+        // entries run together, and a reason with a full stop doesn't invent a player
+        assert_eq!(
+            parse_mc_names("There are 2 ban(s):Sam was banned by Server: Spam. ByeBob_2 was banned by Server: x", ':'),
+            vec!["Sam"]
+        );
+        assert_eq!(
+            parse_mc_names("There are 2 ban(s):\nSam was banned by Server: Spam. Bye\nBob_2 was banned by Server: x", ':'),
+            vec!["Sam", "Bob_2"]
+        );
         let e = parse_mc_event("2026-12-03T19:00:00.1Z [19:00:00] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Sam joined the game").unwrap();
         assert_eq!((e.kind, e.player.as_str()), ("join", "Sam"));
         let e = parse_mc_event("2026-12-03T19:00:00.1Z [19:00:01] [Server thread/INFO] [minecraft/MinecraftServer]: <Sam> hi there").unwrap();
         assert_eq!((e.kind, e.text.as_str()), ("chat", "hi there"));
         let e = parse_mc_event("2026-12-03T19:00:00.1Z [19:00:02] [Server thread/WARN] [minecraft/ServerGamePacketListenerImpl]: Sam moved too quickly! 12,0,3").unwrap();
         assert_eq!((e.kind, e.player.as_str()), ("warn", "Sam"));
+        // Minecraft 26.x: "System chat: …" and the console prompt's carriage return in the line
+        let e = parse_mc_event("2026-12-14T17:39:27.0Z \x1b[m>....\r\x1b[K[17:39:27] [Server thread/INFO] [minecraft/MinecraftServer]: System chat: Steve left the game").unwrap();
+        assert_eq!((e.kind, e.player.as_str()), ("leave", "Steve"));
         assert!(mc_name("Sam; op me").is_err());
         let s = mc_rcon_script(&["list".into()]);
         assert!(s.contains("json.loads(\"[\\\"list\\\"]\")"));

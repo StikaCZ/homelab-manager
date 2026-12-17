@@ -248,7 +248,7 @@ pub async fn mc_install_url(server: String, url: String, file: String, sha512: S
     ssh::run_script(format!(
         r#"set -u
 cd {data} && mkdir -p {on} && cd {on} || exit 1
-T=.download.tmp
+T=$(mktemp .download.XXXXXX) || exit 1
 if command -v curl >/dev/null; then curl -fsSL --max-time 300 -o "$T" '{url}'; else wget -q -T 300 -O "$T" '{url}'; fi || {{ rm -f "$T"; echo "Download failed." >&2; exit 1; }}
 echo '{sha512}  '"$T" | sha512sum -c --quiet >/dev/null 2>&1 || {{ rm -f "$T"; echo "The download didn't match its checksum, so it was thrown away." >&2; exit 1; }}
 rm -f '../{on}-disabled/{file}'
@@ -284,7 +284,7 @@ pub async fn upload_mod(server: String, file: String, data: Vec<u8>) -> Result<(
     let t = target(&server).await?;
     let on = t.info.folder.as_str();
     ssh::run_with_input(
-        format!("cd {} && mkdir -p {on} && cd {on} && cat > .upload.tmp && rm -f '../{on}-disabled/{file}' && mv -f .upload.tmp '{file}'", t.data),
+        format!("cd {} && mkdir -p {on} && cd {on} && T=$(mktemp .upload.XXXXXX) && cat > \"$T\" && rm -f '../{on}-disabled/{file}' && mv -f \"$T\" '{file}'", t.data),
         data,
     )
     .await?;

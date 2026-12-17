@@ -125,7 +125,8 @@ docker compose config -q || {{ cp -f compose.yaml.bak-livemap compose.yaml; echo
             port
         }
     };
-    // Recreate so the new port is used (and the mod loads).
+    // Recreate so the new port is used (and the mod loads). Warn players and save first.
+    crate::docker::prepare_minecraft_stop(&id).await;
     ssh::run(format!("cd {q} && docker compose up -d >/dev/null 2>&1")).await?;
     crate::activity::log(&id, &format!("Set up the live map (squaremap) on port {port}")).await;
     Ok(format!("The live map is set up on port {port}. The server is restarting to load it; the map appears in a minute or two."))

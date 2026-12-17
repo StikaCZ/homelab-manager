@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# homelab-manager chunky script 6
+# homelab-manager chunky script 7
 """homelab-manager: pre-generate the Minecraft world only while nobody is playing.
 Runs every minute from cron while "Pause while people play" is on.
 
@@ -70,12 +70,25 @@ def save_dh(job):
 
 want_chunky = read_want()
 dh = read_dh()
-if not want_chunky and not dh:
+# Keep running while Distant Horizons' threads still need putting back (after Cancel or turning auto off).
+if not want_chunky and not dh and not os.path.exists(AFTER):
     sys.exit(0)
 
-state = subprocess.run(["docker", "inspect", "-f", "{{.State.Running}}", "minecraft"], capture_output=True, text=True).stdout
-if state.strip() != "true":
+state = subprocess.run(["docker", "inspect", "-f", "{{.State.Running}} {{.State.StartedAt}}", "minecraft"], capture_output=True, text=True).stdout.split()
+if not state or state[0] != "true":
     sys.exit(0)
+
+# The app is stopping or restarting the server (it pauses Chunky first): hands off
+# until the server has started again, or Chunky would keep the final save from finishing.
+HOLD = "/opt/homelab/chunky-hold"
+if os.path.exists(HOLD):
+    try:
+        started = datetime.datetime.fromisoformat(re.sub(r"(\.\d{6})\d+", r"\1", state[1]).replace("Z", "+00:00")).timestamp()
+    except (IndexError, ValueError):
+        started = 0
+    if started <= os.path.getmtime(HOLD):
+        sys.exit(0)
+    os.remove(HOLD)
 
 props = {}
 for line in open(DATA + "/server.properties"):
@@ -182,7 +195,9 @@ def set_dh_threads_and_restart(threads, why):
 
 if players == 0:
     try:
-        if os.path.exists(AFTER) and not chunky_active and not unfinished():
+        # Put DH's threads back once Chunky is done, cancelled, or no longer wanted (a paused job counts as done
+        # unless auto-pause is going to continue it).
+        if os.path.exists(AFTER) and not chunky_active and not (want_chunky and unfinished()):
             old = max(1, min(8, int(open(AFTER).read().strip() or "2")))
             os.remove(AFTER)
             if dh_threads() not in (None, old):

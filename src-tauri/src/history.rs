@@ -37,7 +37,7 @@ state = json.load(open(ST)) if os.path.exists(ST) else {}
 KIND = {"minecraft": "mc", "paper": "mc", "terraria": "tml", "rust": "rust"}
 TS = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.\d+)?Z (.*)$")
 MC_IN = re.compile(r"(\w{1,16})\[/([0-9a-fA-F.:]+):\d+\] logged in")
-MC_OUT = re.compile(r"\]: (\w{1,16}) left the game")
+MC_OUT = re.compile(r"\]: (?:System chat: )?(\w{1,16}) left the game")
 TM_CONN = re.compile(r"^[:\s]*([\d.]+):\d+ is connecting")
 TM_IN = re.compile(r"^[:\s]*(.+?) has joined\.")
 TM_OUT = re.compile(r"^[:\s]*(.+?) has left\.")
@@ -66,7 +66,9 @@ for c, kind in KIND.items():
     since = st.get("since")
     logs = sh(["docker", "logs", "--timestamps"] + (["--since", since + "Z"] if since else []) + [c])
     newest, last_ip = since, ""
-    for raw in logs.splitlines():
+    # Split on newlines only: Minecraft's console redraws its prompt with a carriage return
+    # inside each line, and splitting there would separate the message from its timestamp.
+    for raw in logs.split("\n"):
         m = TS.match(raw.replace("\r", ""))
         if not m:
             continue

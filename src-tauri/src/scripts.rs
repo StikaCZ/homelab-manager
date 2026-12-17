@@ -19,6 +19,8 @@ fn scripts() -> Vec<(&'static str, String)> {
         (crate::autoupdate::SCRIPT_PATH, crate::autoupdate::script()),
         (crate::upnp::SCRIPT_PATH, crate::upnp::SCRIPT.to_string()),
         ("/opt/homelab/bin/homelab-gamewatch", include_str!("gamewatch.py").to_string()),
+        (crate::alerts::SCRIPT_PATH, crate::alerts::CHECKER.replace("__HM_SH__", crate::docker::HM_SH)),
+        (crate::ipban::SYNC_PATH, crate::ipban::SYNC.to_string()),
     ]
 }
 

@@ -125,6 +125,10 @@ def private(ip):
 
 mode = sys.argv[1]
 conf = load()
+if sys.argv[1] == "off":
+    # Forget it first, so the 30-minute renew can't open it again even if the router is asleep now.
+    conf.pop(sys.argv[2], None)
+    save(conf)
 gw = discover()
 if not gw:
     print(json.dumps({"state": "no-upnp"}))
@@ -143,10 +147,17 @@ if mode == "renew":
 
 sid, ports = sys.argv[2], json.loads(sys.argv[3])
 if mode == "on":
+    done = []
     try:
         for port, proto in ports:
             add(ctrl, stype, me, port, proto, "homelab-" + sid)
+            done.append((port, proto))
     except RuntimeError as e:
+        for port, proto in done:
+            try:
+                delete(ctrl, stype, port, proto)
+            except Exception:
+                pass
         print(json.dumps({"state": "refused", "detail": str(e)}))
         sys.exit(0)
     conf[sid] = {"ports": ports}

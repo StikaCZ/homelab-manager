@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, Fragment } from "react";
-import { ArrowUp, ArrowUpCircle, Archive, Bell, Menu, Clock, HardDrive, Megaphone, Paintbrush, Plus, RefreshCw, Server, Settings as SettingsIcon, ShieldCheck } from "lucide-react";
+import { ArrowUp, ArrowUpCircle, Archive, Bell, Menu, Clock, Cpu, HardDrive, Megaphone, Paintbrush, Plus, RefreshCw, Server, Settings as SettingsIcon, ShieldCheck } from "lucide-react";
 import { api, errorText, inTauri, inWeb } from "./api";
 import { HostStatsBar } from "./HostStatsBar";
 import { NightlyBar } from "./NightlyBar";
@@ -9,6 +9,7 @@ import { OffsiteCard, OFFSITE_EVERY_SECS } from "./OffsiteCard";
 import { SettingsPage } from "./SettingsPage";
 import { SchedulesPage } from "./SchedulesPage";
 import { DiskPage } from "./DiskPage";
+import { SystemPage } from "./SystemPage";
 import { setAddresses } from "./appSettings";
 import { SetupWizard } from "./SetupWizard";
 import { StatusPageSettings } from "./StatusPageSettings";
@@ -66,6 +67,7 @@ export default function App() {
   const connRef = useRef(conn);
   connRef.current = conn;
 
+  const failures = useRef(0);
   const refresh = useCallback(async () => {
     if (refreshing.current) return;
     refreshing.current = true;
@@ -78,8 +80,11 @@ export default function App() {
         setServices(list);
       }
       setUpdatedAt(new Date());
+      failures.current = 0;
     } catch (e) {
-      setConn({ kind: "error", message: errorText(e) });
+      // One dropped poll is usually a blip: only show "can't connect" (which hides the pages) after 3 in a row.
+      failures.current += 1;
+      if (failures.current >= 3) setConn({ kind: "error", message: errorText(e) });
     } finally {
       refreshing.current = false;
     }
@@ -269,13 +274,16 @@ export default function App() {
   }, [toast]);
 
   /** Runs a job on a service, tracks it as busy, and reports the outcome. */
-  async function run(id: string, job: Job, work: () => Promise<string | null>) {
+  /** True when it worked. */
+  async function run(id: string, job: Job, work: () => Promise<string | null>): Promise<boolean> {
     setBusy((b) => ({ ...b, [id]: job }));
     try {
       const msg = await work();
       if (msg) setToast({ text: msg, ok: true });
+      return true;
     } catch (e) {
       setToast({ text: `${labelFor(job)} failed: ${errorText(e)}`, ok: false });
+      return false;
     } finally {
       setBusy((b) => {
         const next = { ...b };
@@ -309,7 +317,8 @@ export default function App() {
 
   async function stopThenStart(id: string, stopIds: string[]) {
     setGuard(null);
-    for (const s of stopIds) await runAction(s, "stop");
+    // If one of them didn't stop, don't start: there wouldn't be enough memory.
+    for (const s of stopIds) if (!(await runAction(s, "stop"))) return;
     await runAction(id, "start");
   }
 
@@ -346,7 +355,8 @@ export default function App() {
 
   // Automatic copy: check every 30 minutes; copy when the last one is over 6 hours old.
   useEffect(() => {
-    if (!connected) return;
+    // The web version runs on the server itself: "copy to this PC" would copy the server onto itself.
+    if (!connected || inWeb) return;
     const check = async () => {
       try {
         const s = await api.offsiteStatus();
@@ -384,7 +394,7 @@ export default function App() {
   const running = services?.filter((s) => s.state === "running").length ?? 0;
 
   const disconnected = conn.kind === "error";
-  const title = { servers: "Servers", backups: "Backups", alerts: "Alerts", schedules: "Schedules", disk: "Disk space", status: "Status page", security: "Security", settings: "Settings" }[page];
+  const title = { servers: "Servers", backups: "Backups", alerts: "Alerts", schedules: "Schedules", disk: "Disk space", system: "PC & updates", status: "Status page", security: "Security", settings: "Settings" }[page];
   const subtitle =
     page === "servers"
       ? services
@@ -397,6 +407,7 @@ export default function App() {
           alerts: "Get a push on your phone (and Discord) when something goes wrong",
           schedules: "Restart, start or stop servers automatically",
           disk: "What's using space on the server, and safe clean-ups",
+          system: "Debian updates and restarting the server PC",
           status: "A web page for your players: who's online and how to join",
           security: "How safe your server is, and how to fix what isn't",
           settings: "How the app reaches your server",
@@ -502,6 +513,7 @@ export default function App() {
             dot={nav ? (nav.alertsOn ? "ok" : "off") : undefined} />
           <NavItem icon={<Clock size={16} />} label="Schedules" active={page === "schedules"} onClick={() => setPage("schedules")} />
           <NavItem icon={<HardDrive size={16} />} label="Disk space" active={page === "disk"} onClick={() => setPage("disk")} />
+          <NavItem icon={<Cpu size={16} />} label="PC & updates" active={page === "system"} onClick={() => setPage("system")} />
           <NavItem icon={<Megaphone size={16} />} label="Status page" active={page === "status"} onClick={() => setPage("status")} />
           <NavItem icon={<ShieldCheck size={16} />} label="Security" active={page === "security"} onClick={() => setPage("security")}
             badge={secScore !== null ? `${secScore}/10` : undefined} />
@@ -586,7 +598,7 @@ export default function App() {
         {page === "backups" && !disconnected && (
           <>
             <NightlyBar services={services} connected={conn.kind === "ok"} alwaysOpen />
-            <OffsiteCard copying={copying} onCopy={() => copyToPc(false)} />
+            {!inWeb && <OffsiteCard copying={copying} onCopy={() => copyToPc(false)} />}
             <h3 className="section-title">Each server's backups</h3>
             <ul className="server-rows">
               {(services ?? []).map((s) => (
@@ -616,6 +628,7 @@ export default function App() {
           </>
         )}
         {page === "disk" && !disconnected && <DiskPage />}
+        {page === "system" && !disconnected && <SystemPage />}
         {page === "security" && !disconnected && services && (
           <SecurityPage services={services} sshHost={cfg?.sshHost ?? ""} lanIp={cfg?.lanIp ?? ""} onGo={setPage} onOpenPanel={(id, tab) => openPanel(id, tab)} onScore={setSecScore} />
         )}
@@ -679,7 +692,7 @@ export default function App() {
   );
 }
 
-type Page = "servers" | "backups" | "alerts" | "schedules" | "disk" | "status" | "security" | "settings";
+type Page = "servers" | "backups" | "alerts" | "schedules" | "disk" | "system" | "status" | "security" | "settings";
 
 function NavItem(props: { icon: ReactNode; label: string; active: boolean; onClick: () => void; badge?: string; dot?: "ok" | "bad" | "off" }) {
   return (

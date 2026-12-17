@@ -224,10 +224,21 @@ pub async fn security_fix(action: String, target: String) -> Result<String, Stri
                 return Err("Unknown server.".into());
             }
             let dir = crate::docker::sh_q(&crate::docker::stack_dir("vaultwarden").await?);
-            ssh::run(format!(
-                "cd {dir} && for f in compose.yaml compose.yml docker-compose.yml docker-compose.yaml; do [ -f \"$f\" ] && sed -i 's/SIGNUPS_ALLOWED: \"true\"/SIGNUPS_ALLOWED: \"false\"/' \"$f\"; done; docker compose -p vaultwarden up -d >/dev/null 2>&1 && echo ok"
+            // Every way it can be written: SIGNUPS_ALLOWED: "true" / true / 'true', - SIGNUPS_ALLOWED=true, and .env files.
+            let out = ssh::run_script(format!(
+                r#"cd {dir} || exit 1
+for f in compose.yaml compose.yml docker-compose.yml docker-compose.yaml .env; do
+  [ -f "$f" ] && sed -i -E "s/(SIGNUPS_ALLOWED[[:space:]]*[:=][[:space:]]*)([\"']?)true([\"']?)/\1\2false\3/I" "$f"
+done
+docker compose -p vaultwarden up -d >/dev/null 2>&1
+docker inspect -f '{{{{range .Config.Env}}}}{{{{println .}}}}{{{{end}}}}' vaultwarden 2>/dev/null | grep -qix 'SIGNUPS_ALLOWED=true' && echo STILL_OPEN
+true
+"#
             ))
             .await?;
+            if out.contains("STILL_OPEN") {
+                return Err("Couldn't close sign-ups automatically: Vaultwarden still has SIGNUPS_ALLOWED=true. Set it to false in its settings by hand.".into());
+            }
             Ok("Sign-ups are closed. Existing accounts keep working; nobody new can make one.".into())
         }
         _ => Err("That one has to be fixed by hand.".into()),

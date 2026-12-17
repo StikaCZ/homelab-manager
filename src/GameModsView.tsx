@@ -40,14 +40,16 @@ export function GameModsView({ service, onRestart, restarting }: Props) {
   // Search (ContentDB only), a moment after typing stops.
   useEffect(() => {
     if (!g?.canSearch) return;
+    let stale = false; // an older, slower search mustn't replace newer results
     const t = setTimeout(async () => {
       try {
-        setHits(await api.gameModsSearch(service.id, query));
+        const r = await api.gameModsSearch(service.id, query);
+        if (!stale) setHits(r);
       } catch (e) {
-        setError(errorText(e));
+        if (!stale) setError(errorText(e));
       }
     }, query ? 400 : 0);
-    return () => clearTimeout(t);
+    return () => { stale = true; clearTimeout(t); };
   }, [query, g?.canSearch, service.id]);
 
   async function run(key: string, work: () => Promise<string>) {

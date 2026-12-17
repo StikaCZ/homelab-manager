@@ -120,7 +120,7 @@ pub(crate) fn script() -> String {
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn autoupdate_get() -> Result<AutoUpdateStatus, String> {
     let out = ssh::run(format!(
-        "grep -m1 '^SERVERS=' {CONF} 2>/dev/null; echo @@CRON@@; crontab -l 2>/dev/null | grep -F '{MARK}' | head -1; echo @@RUN@@; pgrep -f {SCRIPT_PATH} >/dev/null && echo RUNNING; echo @@LOG@@; tail -n 60 {LOG} 2>/dev/null; true"
+        "grep -m1 '^SERVERS=' {CONF} 2>/dev/null; echo @@CRON@@; crontab -l 2>/dev/null | grep -F '{MARK}' | head -1; echo @@RUN@@; pgrep -f '[/]opt/homelab/bin/homelab-autoupdate' >/dev/null && echo RUNNING; echo @@LOG@@; tail -n 60 {LOG} 2>/dev/null; true"
     ))
     .await?;
     Ok(parse(&out))

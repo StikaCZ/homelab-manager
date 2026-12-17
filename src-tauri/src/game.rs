@@ -16,7 +16,6 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::docker::stack_containers;
-use crate::maintenance::backup_service;
 use crate::ssh;
 
 const MC_PROPS: &str = "/opt/homelab/minecraft/data/server.properties";
@@ -310,7 +309,11 @@ async fn apply(id: &str, running: bool) -> Result<(), String> {
     let cmd: String = match (id, running) {
         ("rust", true) => "cd /opt/homelab/rust && docker compose up -d".into(),
         ("rust", false) => "cd /opt/homelab/rust && docker compose up --no-start".into(),
-        (_, true) => format!("docker restart -t 120 {id}"),
+        (_, true) => {
+            // Minecraft: pause Chunky and save first, or the final save may not finish before Docker stops it.
+            crate::docker::prepare_minecraft_stop(id).await;
+            format!("docker restart -t 120 {id}")
+        }
         _ => return Ok(()),
     };
     ssh::run(format!("{cmd} >/dev/null 2>&1")).await.map(|_| ())
@@ -585,6 +588,9 @@ async fn game_settings_save_inner(id: String, values: HashMap<String, String>) -
             if !had {
                 edit_file(&compose, "env", &HashMap::from([("OVERRIDE_SERVER_PROPERTIES".to_string(), "false".to_string())]), &[]).await?;
                 let running = is_running(&id).await;
+                if running {
+                    crate::docker::prepare_minecraft_stop(&id).await;
+                }
                 ssh::run(format!("cd {q} && docker compose up -d{} >/dev/null 2>&1", if running { "" } else { " --no-start" })).await?;
                 return Ok(if running { "Saved. It restarted once to use the new settings.".into() } else { "Saved. They're used when it starts.".into() });
             }
@@ -621,6 +627,17 @@ async fn game_settings_save_inner(id: String, values: HashMap<String, String>) -
                 if let Some(p) = env.get("SERVER_PASS") {
                     if p.len() < 5 {
                         return Err("The Valheim password needs at least 5 characters.".into());
+                    }
+                }
+                // Valheim refuses to start when the password appears in the server name.
+                if env.contains_key("SERVER_PASS") || env.contains_key("SERVER_NAME") {
+                    let cur = ssh::run(format!("grep -E '^\\s+(SERVER_NAME|SERVER_PASS):' {q}/compose.yaml; true")).await.unwrap_or_default();
+                    let mut now = parse_env(&cur);
+                    now.extend(env.iter().filter(|(k, _)| *k == "SERVER_NAME" || *k == "SERVER_PASS").map(|(k, v)| (k.clone(), v.clone())));
+                    if let (Some(name), Some(pass)) = (now.get("SERVER_NAME"), now.get("SERVER_PASS")) {
+                        if !pass.is_empty() && name.to_lowercase().contains(&pass.to_lowercase()) {
+                            return Err("Valheim won't start if the password is part of the server name. Change one of them.".into());
+                        }
                     }
                 }
             }
@@ -661,6 +678,20 @@ async fn game_settings_save_inner(id: String, values: HashMap<String, String>) -
     Ok("Saved. Restart the server to apply.".into())
 }
 
+/// Copies the file that says which world loads (server.properties, serverconfig.txt
+/// or compose.yaml) to <file>.before-world-change, so switching can be undone by hand.
+async fn settings_copy(id: &str) -> Result<String, String> {
+    let file = match id {
+        "minecraft" => MC_PROPS.to_string(),
+        "terraria" => tm_conf(),
+        "rust" => RUST_COMPOSE.to_string(),
+        _ => return Err(format!("No worlds for '{id}'.")),
+    };
+    let q = crate::docker::sh_q(&file);
+    ssh::run(format!("cp -f {q} {q}.before-world-change")).await.map_err(|e| format!("Couldn't copy the settings first, so nothing was changed: {e}"))?;
+    Ok(format!("(The previous settings are saved as {}.before-world-change.)", file.rsplit('/').next().unwrap_or("")))
+}
+
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn game_world_load(id: String, world: String) -> Result<String, String> {
     // For the activity log (Logs tab → What the app did).
@@ -679,7 +710,9 @@ async fn game_world_load_inner(id: String, world: String) -> Result<String, Stri
     if w.current {
         return Ok(format!("{} is already loaded.", w.name));
     }
-    let backup = backup_service(id.clone()).await.map_err(|e| format!("The backup before switching failed, so nothing was changed: {e}"))?;
+    // Worlds are never deleted here (each is its own folder or save), so only the
+    // settings file needs a copy first: seconds, instead of a full backup of every world.
+    let backup = settings_copy(&id).await?;
     let mut set = HashMap::new();
     match id.as_str() {
         "minecraft" => {
@@ -702,7 +735,7 @@ async fn game_world_load_inner(id: String, world: String) -> Result<String, Stri
     }
     apply(&id, settings.running).await?;
     Ok(format!(
-        "Loaded {}.{} Backup made first: {backup}",
+        "Loaded {}.{} The other worlds are kept. {backup}",
         w.name,
         if settings.running { " The server is restarting with it." } else { " It loads when you start the server." }
     ))
@@ -724,7 +757,9 @@ async fn game_world_new_inner(id: String, world: NewWorld) -> Result<String, Str
     let settings = game_settings(id.clone()).await?;
     let name = check_world_name(world.name.trim())?.to_string();
     let seed = clean_text(&world.seed, 40);
-    let backup = backup_service(id.clone()).await.map_err(|e| format!("The backup before switching failed, so nothing was changed: {e}"))?;
+    // Worlds are never deleted here (each is its own folder or save), so only the
+    // settings file needs a copy first: seconds, instead of a full backup of every world.
+    let backup = settings_copy(&id).await?;
     let mut set = HashMap::new();
     match id.as_str() {
         "minecraft" => {
@@ -763,7 +798,7 @@ async fn game_world_new_inner(id: String, world: NewWorld) -> Result<String, Str
     apply(&id, settings.running).await?;
     let what = if id == "rust" { "new map".to_string() } else { format!("new world {name}") };
     Ok(format!(
-        "Set up the {what}. {}The old world is kept. Backup made first: {backup}",
+        "Set up the {what}. {}The old world is kept, so you can load it again any time. {backup}",
         if settings.running { "The server is restarting and generating it (this can take a few minutes). " } else { "It's generated when you start the server. " }
     ))
 }

@@ -489,6 +489,12 @@ export interface StatusConfig {
   layout?: string;
   /** Shown at the top of the page. */
   message?: string;
+  /** Minecraft: the map (from squaremap). On unless turned off. */
+  showMap?: boolean;
+  /** Minecraft: recent deaths, on the map and as a list. On unless turned off. */
+  showDeaths?: boolean;
+  /** Minecraft: where online players are right now. Off unless turned on. */
+  livePlayers?: boolean;
 }
 
 export interface StatusInfo {
@@ -769,4 +775,210 @@ export interface WorldBorder {
   players: { name: string; x: number; z: number }[];
   /** Chunky's area: [x, z, radius, shape]. */
   chunky: [number, number, number, string] | null;
+}
+
+/** Economy tab (Minecraft shop mods such as EconomyCraft). */
+export interface Trade {
+  time: string;
+  player: string;
+  kind: "buy" | "sell" | "reward" | "pay" | "auction" | "order" | "other";
+  amount: number;
+  balanceAfter: number | null;
+  item: string | null;
+  count: number;
+  detail: string;
+}
+export interface Wallet {
+  name: string;
+  balance: number;
+  earned: number;
+  spent: number;
+}
+export interface ItemTotal {
+  item: string;
+  bought: number;
+  sold: number;
+  spent: number;
+  earned: number;
+}
+export interface Economy {
+  shopMod: string | null;
+  note: string | null;
+  currency: string;
+  trades: Trade[];
+  wallets: Wallet[];
+  items: ItemTotal[];
+  moneyTotal: number;
+  spentTotal: number;
+  earnedTotal: number;
+  days: number;
+}
+
+/** Playtime pay: money every few minutes for players who aren't AFK. */
+export interface PlaytimePay {
+  enabled: boolean;
+  amount: number;
+  /** For players who haven't moved (AFK); 0 = nothing. */
+  afkAmount?: number;
+  minutes: number;
+  tips: boolean;
+}
+export interface PlaytimeStatus {
+  config: PlaytimePay;
+  recent: string[];
+}
+
+/** Shop editor (EconomyCraft). */
+export interface ShopItem {
+  id: string;
+  category: string;
+  buy: number;
+  sell: number;
+}
+export interface ShopCategory {
+  name: string;
+  /** Display name players see (null = the key). */
+  label?: string | null;
+  icon: string | null;
+  enabled: boolean;
+  items: number;
+  buyable: number;
+}
+export interface ShopData {
+  /** The mod's own settings, as it stores them. */
+  settings: Record<string, unknown>;
+  items: ShopItem[];
+  categories: ShopCategory[];
+  rules: ShopRules;
+}
+/** How prices follow each other when one changes (the app's own setting). */
+export interface ShopRules {
+  /** Run the rules when saving prices (follow-on changes are shown first). */
+  enabled: boolean;
+  /** Changing a buy price sets the sell price to sellPercent of it (unless the sell price was set too). */
+  sellFollowsBuy: boolean;
+  sellPercent: number;
+  /** Crafted items move by the same % as their ingredients. */
+  craftedFollow: boolean;
+  /** Round buy prices ($1,250 rather than $1,237). */
+  niceNumbers: boolean;
+  /** Items the rules never change. */
+  fixed: string[];
+  /** Prices by rarity. */
+  rarity: RaritySettings;
+}
+/** PC & updates: Debian updates and restarting the server PC. */
+export interface SystemPackage {
+  name: string;
+  from: string;
+  to: string;
+  security: boolean;
+}
+export interface SystemUpdates {
+  /** The root helper is installed and the sudo rule works. */
+  ready: boolean;
+  /** Installed but older than this app's helper: run the setup again. */
+  outdated: boolean;
+  /** The one command to run once (with sudo). */
+  setupCommand: string;
+  packages: SystemPackage[];
+  rebootRequired: boolean;
+  running: boolean;
+  lastTime: number | null;
+  lastOk: boolean | null;
+  log: string[];
+  os: string;
+  kernel: string;
+  warning: string | null;
+}
+/** Prices for the server's extras: paid teleports and the Black Market. */
+export interface ServerExtras {
+  tpCost: number;
+  hereCost: number;
+  /** /trigger home: back to your bed or respawn anchor. */
+  homeCost: number;
+  blackMarketMultiplier: number;
+  blackMarketSlots: number;
+}
+export type Rarity = "common" | "uncommon" | "rare" | "epic" | "legendary";
+/** One rarity tier: "adjust by rarity" sets prices to the baseline times these. */
+export interface RarityTier {
+  name: Rarity;
+  buy: number;
+  sell: number;
+  /** Off = can't be bought in the shop. */
+  buyable: boolean;
+  /** Off = the shop won't buy it from players. */
+  sellable: boolean;
+}
+export interface RaritySettings {
+  tiers: RarityTier[];
+  /** Item id -> tier, for items moved by hand. */
+  overrides: Record<string, Rarity>;
+}
+/** One price that changes, and why. */
+export interface PriceDiff {
+  id: string;
+  oldBuy: number;
+  oldSell: number;
+  buy: number;
+  sell: number;
+  why: string;
+}
+export interface PricePreview {
+  changes: PriceDiff[];
+  notes: string[];
+}
+export interface PriceChange {
+  id: string;
+  buy: number;
+  sell: number;
+  /** The sell price was set by hand (so "sell follows buy" leaves it alone). */
+  sellEdited?: boolean;
+  /** Move the item to this category too. */
+  category?: string;
+}
+/** Last 7 days: [sold to the shop, $ paid out, bought from the shop, $ taken in]. */
+export type SalesStat = [number, number, number, number];
+export interface ItemInfo {
+  madeFrom: { id: string; count: number; per: number }[];
+  usedIn: string[];
+  materialBuy: number | null;
+  materialSell: number | null;
+  suggestedBuy: number | null;
+  suggestedSell: number | null;
+}
+export interface HistoryEntry {
+  file: string;
+  time: number;
+  label: string;
+  size: number;
+}
+export interface PriceProfile {
+  name: string;
+  time: number;
+}
+export interface RareInfo {
+  groups: { key: string; name: string; how: string; each: boolean }[];
+  /** Locked item -> its unlock group key. */
+  locked: Record<string, string>;
+  /** Items the Black Market never offers. */
+  blackMarketExclude: string[];
+}
+
+/** Mod settings: a mod's config file. */
+export interface ConfigFile {
+  path: string;
+  owner: string;
+  size: number;
+  modified: number;
+}
+
+/** A shop / economy mod (or Paper plugin) found on the server. */
+export interface EconomyMod {
+  id: string;
+  file: string;
+  folder: string;
+  /** The app reads its trades and has a full price editor (EconomyCraft). */
+  full: boolean;
 }

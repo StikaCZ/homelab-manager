@@ -75,7 +75,13 @@ pub async fn gamewatch_set(config: GameWatch) -> Result<(), String> {
 /// Check right now and say what it found (sends nothing).
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn gamewatch_check(config: GameWatch) -> Result<String, String> {
-    install(&config).await?;
+    // Only refresh the script: unsaved settings mustn't take effect just because you checked.
+    let _ = config;
+    ssh::run_with_input(
+        format!("mkdir -p /opt/homelab/bin && cat > {SCRIPT_PATH}.tmp && chmod 755 {SCRIPT_PATH}.tmp && mv -f {SCRIPT_PATH}.tmp {SCRIPT_PATH}"),
+        SCRIPT.as_bytes().to_vec(),
+    )
+    .await?;
     ssh::run(format!("timeout 120 {SCRIPT_PATH} --print")).await.map(|o| o.trim().to_string())
 }
 

@@ -102,10 +102,7 @@ pub async fn check_connection() -> Result<ConnectionInfo, String> {
 
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn list_services() -> Result<Vec<Service>, String> {
-    let out = ssh::run(
-        "docker ps -a --filter label=com.docker.compose.project --format '{{json .}}'".into(),
-    )
-    .await?;
+    let out = ssh::run_limited("docker ps -a --filter label=com.docker.compose.project --format '{{json .}}'".into(), 60).await?;
     Ok(parse_services(&out))
 }
 
@@ -133,7 +130,39 @@ async fn service_action_inner(id: String, action: String) -> Result<(), String> 
     };
     // Only act on servers that really exist right now, in their own folder.
     let dir = stack_dir(&id).await?;
-    ssh::run(format!("cd {} && docker compose -p {id} {verb}", sh_q(&dir))).await.map(|_| ())
+    // Minecraft: everything is saved first, so waiting 90 s (not 5 min) is plenty.
+    let wait = if action != "start" && prepare_minecraft_stop(&id).await { " -t 90" } else { "" };
+    ssh::run(format!("cd {} && docker compose -p {id} {verb}{wait}", sh_q(&dir))).await.map(|_| ())
+}
+
+/// Minecraft: before stopping or restarting, pause Chunky, tell the background
+/// job to wait, and save everything. Otherwise Chunky (or Distant Horizons' own
+/// generator, which switches itself on when Chunky pauses) keeps loading land,
+/// Minecraft's final save never finishes, and Docker waits 5 minutes then kills
+/// it. Returns true when the world was saved, so a short stop timeout is safe.
+pub(crate) async fn prepare_minecraft_stop(id: &str) -> bool {
+    if !matches!(id, "minecraft" | "paper" | "fabric" | "forge" | "vanilla" | "modpack") {
+        return false;
+    }
+    if id == "minecraft" {
+        let _ = ssh::run("touch /opt/homelab/chunky-hold".into()).await;
+    }
+    // Anyone online gets a 10-second warning in chat first, so nobody is cut off mid-fight.
+    if let Ok(r) = crate::gamerules::rcon(id, &["list".into()]).await {
+        let online = r.first().and_then(|l| l.split_whitespace().nth(2)).and_then(|n| n.parse::<u32>().ok()).unwrap_or(0);
+        if online > 0 {
+            let _ = crate::gamerules::rcon(
+                id,
+                &[r#"tellraw @a {"text":"⚠ The server is restarting in 10 seconds. Your progress is being saved.","color":"gold"}"#.into()],
+            )
+            .await;
+            tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+        }
+    }
+    match crate::gamerules::rcon(id, &["chunky pause".into(), "save-all flush".into()]).await {
+        Ok(replies) => replies.last().is_some_and(|r| r.to_lowercase().contains("saved")),
+        Err(_) => false,
+    }
 }
 
 /// The last `lines` log lines of a stack (read-only). The UI polls this every

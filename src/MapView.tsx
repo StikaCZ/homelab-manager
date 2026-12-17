@@ -130,13 +130,15 @@ function LiveMapPanel({ service }: { service: Service }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [service.id]);
   // While the server restarts after setting up, look again until the map answers.
+  // (Every 8 s while the server runs; every 30 s while it's off, so starting it is still noticed. Not while hidden.)
   const waiting = !!st && st.port !== null && !st.answering;
+  const running = !!st?.running;
   useEffect(() => {
     if (!waiting) return;
-    const t = setInterval(load, 8000);
+    const t = setInterval(() => { if (!document.hidden) load(); }, running ? 8000 : 30000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [waiting]);
+  }, [waiting, running]);
 
   async function run(key: string, work: () => Promise<string>) {
     setBusy(key);

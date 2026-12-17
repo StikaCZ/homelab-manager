@@ -123,10 +123,9 @@ pub async fn app_update() -> Result<String, String> {
             Err(format!("The build failed. Last lines (full log in {}):\n{tail}", log.display()))
         }
     })
-    .await
-    .map_err(|e| format!("Internal error: {e}"))?;
+    .await;
     RUNNING.store(false, Ordering::SeqCst);
-    result
+    result.map_err(|e| format!("Internal error: {e}"))?
 }
 
 /// Open the newly installed version in place of this one.

@@ -16,6 +16,9 @@ interface JoinInfo {
 }
 
 /** Join details for the game servers we know. */
+/** The LAN port players use for a game (the Mods tab puts it in the players' modpack). */
+export const joinLanPort = (id: string): number | undefined => JOIN[id]?.lan;
+
 const JOIN: Record<string, JoinInfo> = {
   minecraft: { lan: 25567, tailscale: 25566, how: "Minecraft (NeoForge 1.21.1, same mods) → Multiplayer → Add Server → {addr}", tunnel: "Minecraft Java, local port 25567" },
   terraria: { lan: 7777, how: "tModLoader → Multiplayer → Join via IP → {addr} (same tModLoader version and mods are synced for you)", tunnel: "Terraria, local port 7777" },

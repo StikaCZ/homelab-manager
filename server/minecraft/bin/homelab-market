@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+# homelab-manager market script 1
+"""homelab-manager: supply and demand for the EconomyCraft shop.
+
+Every item's price follows what players did over the last few days:
+  sold a lot   -> its sell price drops (down to a quarter), buy price dips a little (-10%)
+  bought a lot -> its buy price rises (up to +50%), sell price rises a little (+25%)
+Base prices: /opt/homelab/market-base.json (made from the shop the first time).
+The shop mod only reads prices when the server starts, so this writes prices.json and
+/opt/homelab/market.json (read by the bank helper for live drops between restarts).
+  homelab-market            work out new prices and write them (a restart shows them)
+  homelab-market --restart  ... and restart the server nicely if anything changed
+  homelab-market --dry      only print what would change"""
+import datetime, math, os, shutil, subprocess, time
+import json, re, sys, zipfile, glob, collections
+DATA = "/opt/homelab/minecraft/data"
+PRICES = DATA + "/config/economycraft/prices.json"
+
+jars = sorted(glob.glob(DATA + "/libraries/net/neoforged/minecraft-server-patched/*/minecraft-server-patched-*.jar"))[-1:] + sorted(glob.glob(DATA + "/mods/*.jar"))
+recipes, tags = [], collections.defaultdict(list)
+for j in jars:
+    try:
+        z = zipfile.ZipFile(j)
+    except Exception:
+        continue
+    for n in z.namelist():
+        parts = n.split("/")
+        if len(parts) >= 4 and parts[0] == "data" and parts[2] in ("recipe", "recipes") and n.endswith(".json"):
+            try: recipes.append((n, json.loads(z.read(n))))
+            except Exception: pass
+        elif len(parts) >= 5 and parts[0] == "data" and parts[2] == "tags" and parts[3] in ("item", "items") and n.endswith(".json"):
+            name = parts[1] + ":" + "/".join(parts[4:])[:-5]
+            try: tags[name] += json.loads(z.read(n)).get("values", [])
+            except Exception: pass
+
+def expand(tag, seen=None):
+    seen = seen or set()
+    out = []
+    for v in tags.get(tag, []):
+        v = v["id"] if isinstance(v, dict) else v
+        if v.startswith("#"):
+            if v[1:] not in seen:
+                seen.add(v[1:]); out += expand(v[1:], seen)
+        else:
+            out.append(v)
+    return out
+
+def options(ing):
+    """An ingredient -> list of item ids it accepts."""
+    if isinstance(ing, list):
+        return [x for i in ing for x in options(i)]
+    if isinstance(ing, dict):
+        if "tag" in ing: return expand(ing["tag"])
+        if "item" in ing: return [ing["item"]]
+        if "items" in ing: return options(ing["items"])
+        return []
+    if isinstance(ing, str):
+        return expand(ing[1:]) if ing.startswith("#") else [ing]
+    return []
+
+prices = json.load(open(PRICES))
+def entry(i):
+    v = prices.get(i)
+    return v if isinstance(v, dict) and not v.get("removed") else None
+def sell(i): e = entry(i); return e.get("unit_sell", 0) if e else None
+def buy(i): e = entry(i); return e.get("unit_buy", 0) if e else None
+
+def parse(r):
+    """-> (inputs: list of option lists, out_id, out_count, fuel) or None"""
+    t = r.get("type", "")
+    res = r.get("result")
+    if isinstance(res, str): out, cnt = res, 1
+    elif isinstance(res, dict): out, cnt = res.get("id") or res.get("item"), res.get("count", 1)
+    else: return None
+    if not out: return None
+    if t == "minecraft:crafting_shaped":
+        key = r.get("key", {}); ins = []
+        for row in r.get("pattern", []):
+            for ch in row:
+                if ch != " " and ch in key: ins.append(options(key[ch]))
+        return ins, out, cnt, 0
+    if t == "minecraft:crafting_shapeless":
+        return [options(i) for i in r.get("ingredients", [])], out, cnt, 0
+    if t in ("minecraft:smelting", "minecraft:blasting", "minecraft:smoking", "minecraft:campfire_cooking"):
+        return [options(r.get("ingredient"))], out, cnt, (0 if t == "minecraft:campfire_cooking" else 0.25)
+    if t == "minecraft:stonecutting":
+        return [options(r.get("ingredient"))], out, cnt, 0
+    if t == "minecraft:crafting_transmute":
+        return [options(r.get("input")), options(r.get("material"))], out, cnt, 0
+    if t == "minecraft:smithing_transform":
+        return [options(r.get("template")), options(r.get("base")), options(r.get("addition"))], out, cnt, 0
+    return None
+
+def cost(opts, fn):
+    """Cheapest accepted item for a slot by fn; None if none is priced."""
+    vals = []
+    for o in opts:
+        v = fn(o)
+        if v is None: continue
+        if fn is buy and v == 0: continue          # can't be bought
+        if o.endswith("_bucket") and o != "minecraft:bucket":
+            b = fn("minecraft:bucket") or 0; v = max(0, v - b)   # the bucket comes back
+        vals.append(v)
+    return min(vals) if vals else None
+
+parsed = []
+for name, r in recipes:
+    p = parse(r)
+    if p and p[0] and all(p[0]): parsed.append((name, p))
+
+# Recipes that go both ways (9 nuggets <-> ingot, 9 ingots <-> block): only the
+# "split it up" direction limits prices. Packing the pieces back together can't
+# make money (the pieces are worth at most a share of the whole), and counting it
+# would drag the whole down to the pieces' rounded-down price.
+made_from = collections.defaultdict(set)   # item -> items it can be crafted from
+for name, (ins, out, cnt, fuel) in parsed:
+    for slot in ins:
+        for o in slot: made_from[out].add(o)
+def packing(ins, out, cnt):
+    items = {o for slot in ins for o in slot}
+    return cnt == 1 and len(ins) > 1 and all(out in made_from.get(i, ()) for i in items)
+parsed = [(n, p) for n, p in parsed if not packing(*p[:3])]
+
+
+# ---------------------------------------------------------------- market
+BASE = "/opt/homelab/market-base.json"
+MARKET = "/opt/homelab/market.json"
+LOGS = DATA + "/config/economycraft/logs"
+LOG = "/opt/homelab/logs/market.log"
+DRY = "--dry" in sys.argv
+DAYS, HALF_LIFE = 3, 24 * 3600         # look back 3 days; a sale counts half after a day
+
+
+def log(msg):
+    print(msg)
+    if not DRY:
+        with open(LOG, "a") as f:
+            f.write(datetime.datetime.now().astimezone().isoformat(timespec="seconds") + " " + msg + "\n")
+
+
+if not os.path.exists(BASE):
+    base = {k: {"buy": v.get("unit_buy", 0), "sell": v.get("unit_sell", 0)} for k, v in prices.items() if not k.startswith("_")}
+    json.dump(base, open(BASE, "w"), indent=1)
+base = json.load(open(BASE))
+for k, v in prices.items():          # items added since: their current price is the base
+    if not k.startswith("_") and k not in base:
+        base[k] = {"buy": v.get("unit_buy", 0), "sell": v.get("unit_sell", 0)}
+
+
+def volume(stack):
+    """How much trading counts as 'normal' for an item (more for stackables)."""
+    return 192 if stack >= 64 else (24 if stack >= 16 else 3)
+
+
+def factors(sold, bought, stack):
+    p = (bought - sold) / (bought + sold + volume(stack))     # -1 (only selling) .. +1 (only buying)
+    if p >= 0:
+        return 1 + 0.5 * p, 1 + 0.25 * p                     # buy, sell
+    return 1 + 0.1 * p, max(0.25, 1 + 0.75 * p)
+
+
+def trades(now):
+    """Decayed units sold and bought per item over the last DAYS days."""
+    sold, bought = collections.Counter(), collections.Counter()
+    for d in range(DAYS + 1):
+        day = time.strftime("%Y-%m-%d", time.gmtime(now - d * 86400))
+        try:
+            fh = open("%s/transactions-%s.log" % (LOGS, day), errors="replace")
+        except OSError:
+            continue
+        for line in fh:
+            try:
+                t = json.loads(line)
+            except ValueError:
+                continue
+            src, item = t.get("source", ""), t.get("item")
+            if not item or src not in ("economycraft:shop_sale", "economycraft:shop_purchase"):
+                continue
+            ts = datetime.datetime.fromisoformat(t["time"][:19] + "+00:00").timestamp()
+            age = now - ts
+            if age > DAYS * 86400:
+                continue
+            m = re.match(r"(\d+)x ", t.get("detail", ""))
+            n = (int(m.group(1)) if m else 1) * 0.5 ** (age / HALF_LIFE)
+            (sold if src.endswith("sale") else bought)[item] += n
+    return sold, bought
+
+
+now = time.time()
+sold, bought = trades(now)
+market, changed = {"time": int(now), "items": {}}, []
+for k, b in base.items():
+    e = prices.get(k)
+    if not isinstance(e, dict) or k.endswith(("shulker_box", "ender_chest")):   # the owner's fixed prices
+        continue
+    stack = max(1, e.get("stack", 64))
+    fb, fs = factors(sold[k], bought[k], stack)
+    new_buy = int(round(b["buy"] * fb)) if b["buy"] else 0
+    new_sell = int(math.floor(b["sell"] * fs)) if b["sell"] else 0
+    if new_buy and new_buy <= new_sell:
+        new_sell = max(0, new_buy // 2)
+    if e.get("unit_buy", 0) and not b["buy"]:
+        new_buy = e["unit_buy"]                               # bought somewhere else (kept as is)
+    if b["buy"] == 0 and e.get("unit_buy", 0) == 0:
+        new_buy = 0
+    market["items"][k] = {"sold": round(sold[k], 1), "bought": round(bought[k], 1), "stack": stack,
+                          "baseSell": b["sell"], "sellFactor": round(fs, 3), "buyFactor": round(fb, 3)}
+    if (new_buy, new_sell) != (e.get("unit_buy", 0), e.get("unit_sell", 0)):
+        changed.append((k, e.get("unit_buy", 0), new_buy, e.get("unit_sell", 0), new_sell))
+        e["unit_buy"], e["unit_sell"] = new_buy, new_sell
+
+# Never allow buy ingredients -> craft -> sell for profit (lower the sell price if needed).
+fixed = 0
+for _ in range(10):
+    moved = False
+    for name, (ins, out, cnt, fuel) in parsed:
+        o = sell(out)
+        if not o:
+            continue
+        c = [cost(s, buy) for s in ins]
+        if all(x is not None for x in c) and o * cnt > sum(c):
+            prices[out]["unit_sell"] = int(sum(c) // cnt)
+            fixed += 1
+            moved = True
+    if not moved:
+        break
+
+for k, ob, nb, os_, ns in sorted(changed, key=lambda c: -abs(c[4] - c[3]) * 10 - abs(c[2] - c[1]))[:15]:
+    log("  %-32s buy $%s -> $%s   sell $%s -> $%s   (sold %.0f, bought %.0f)" % (k.split(":")[1], ob, nb, os_, ns, sold[k], bought[k]))
+log("market: %d prices changed, %d sell prices lowered to stop crafting loops" % (len(changed), fixed))
+if DRY:
+    sys.exit(0)
+json.dump(base, open(BASE, "w"), indent=1)
+json.dump(market, open(MARKET + ".tmp", "w"))
+os.replace(MARKET + ".tmp", MARKET)
+if changed or fixed:
+    shutil.copy2(PRICES, PRICES + ".before-market")
+    json.dump(prices, open(PRICES + ".tmp", "w"), indent=2)
+    os.replace(PRICES + ".tmp", PRICES)
+    if "--restart" in sys.argv:
+        json.dump({"seconds": 300, "reason": "daily shop prices update"}, open("/tmp/hm-market-restart.json", "w"))
+        subprocess.Popen(["/opt/homelab/bin/homelab-restart", "/tmp/hm-market-restart.json"],
+                         stdout=open("/opt/homelab/logs/restart.log", "w"), stderr=subprocess.STDOUT, start_new_session=True)
+        log("restarting the server to load the new prices")

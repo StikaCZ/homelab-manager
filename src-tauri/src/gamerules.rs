@@ -217,7 +217,8 @@ pub async fn game_rule_set(id: String, key: String, value: String) -> Result<Str
         _ => return Err(format!("{} must be on or off.", rule.label)),
     };
     let reply = rcon(&id, &[format!("gamerule {key} {value}")]).await?.pop().unwrap_or_default();
-    if reply.contains("Incorrect") || reply.contains("Unknown") || reply.is_empty() {
+    let low = reply.to_lowercase();
+    if reply.contains("Incorrect") || reply.contains("Unknown") || reply.is_empty() || low.contains("failed to connect") || low.contains("connection refused") || low.contains("error") {
         return Err(format!("The server didn't accept it: {}", if reply.is_empty() { "no reply" } else { reply.lines().next().unwrap_or("") }));
     }
     let shown = match value.as_str() {

@@ -63,6 +63,20 @@ export function SettingsPage({ onSaved, onRunSetup, onBrand, ui, onUi }: { onSav
       {error && <div className="logs-error">{error}</div>}
       {notice && !error && <div className="notice" onClick={() => setNotice(null)}>✓ {notice}</div>}
 
+      <section className="nightly page-card">
+        <div className="nightly-head"><strong>Something broke?</strong></div>
+        <div className="nightly-body">
+          <p className="small">
+            The fix-it guide has plain steps for the usual problems: a server that won't start, lag, players who can't join,
+            wrong shop prices, a full disk, a failed update, and what to do if the server PC dies.
+            {!inWeb && <> A copy is also on this PC at <code>~/HomelabBackups/FIX-IT.md</code> and on the server at <code>/opt/homelab/FIX-IT.md</code>.</>}
+          </p>
+          <button className="btn ghost small" onClick={() => api.openUrl("https://github.com/StikaCZ/homelab-manager/blob/main/FIX-IT.md").catch(() => undefined)}>
+            Open the fix-it guide ↗
+          </button>
+        </div>
+      </section>
+
       {inWeb ? <WebUpdateCard /> : <AppUpdateCard />}
       <BrandCard initial={{ name: s.name, icon: s.icon, color: s.color, theme: s.theme }} onSaved={(b) => { setS({ ...s, ...b }); onBrand(b); }} />
       <LookCard look={ui.look} onChange={(look) => onUi({ ...ui, look })} />

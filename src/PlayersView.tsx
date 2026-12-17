@@ -95,6 +95,24 @@ export function PlayersView({ service, onOpenUrl }: { service: Service; onOpenUr
   /** A tool waiting for its bit of text: key "tool:playerId". */
   const [asked, setAsked] = useState<{ key: string; text: string } | null>(null);
 
+  // Minecraft with a shop mod: everyone's balance (once a minute is plenty).
+  const [money, setMoney] = useState<{ currency: string; by: Record<string, number> } | null>(null);
+  useEffect(() => {
+    if (game !== "minecraft") return;
+    let stopped = false;
+    const get = () =>
+      !document.hidden &&
+      api.economyReport(game, 1).then((e) => {
+        if (!stopped && e.shopMod) setMoney({ currency: e.currency, by: Object.fromEntries(e.wallets.map((w) => [w.name, w.balance])) });
+      }).catch(() => {});
+    get();
+    const t = setInterval(get, 60_000);
+    return () => {
+      stopped = true;
+      clearInterval(t);
+    };
+  }, [game]);
+
   const load = useCallback(async () => {
     try {
       setSnap(await api.playersSnapshot(game));
@@ -106,9 +124,16 @@ export function PlayersView({ service, onOpenUrl }: { service: Service; onOpenUr
 
   useEffect(() => {
     load();
-    const t = setInterval(() => !document.hidden && load(), POLL_MS);
+    let inFlight = false;
+    // Terraria's check types into its console, so it's done less often (keeps its log readable).
+    const every = game === "terraria" ? 45000 : POLL_MS;
+    const t = setInterval(async () => {
+      if (document.hidden || inFlight) return;
+      inFlight = true;
+      try { await load(); } finally { inFlight = false; }
+    }, every);
     return () => clearInterval(t);
-  }, [load]);
+  }, [load, game]);
 
   async function act(action: string, id: string, name: string, why = "") {
     setBusy(`${action}:${id}`);
@@ -183,6 +208,7 @@ export function PlayersView({ service, onOpenUrl }: { service: Service; onOpenUr
                       </strong>
                       <span className="subtle small">
                         {[
+                          money && money.by[p.name] != null && `💰 ${money.currency}${money.by[p.name].toLocaleString()}`,
                           p.connectedSecs != null && `on for ${duration(p.connectedSecs)}`,
                           p.ping != null && `ping ${p.ping} ms`,
                           p.address,
@@ -284,8 +310,8 @@ export function PlayersView({ service, onOpenUrl }: { service: Service; onOpenUr
           )}
 
           {/* ---- History: IPs, sessions, playtime ---- */}
-          <details className="settings-group">
-            <summary><h3 className="maint-heading">History &amp; playtime</h3></summary>
+          <details className="settings-group" open>
+            <summary><h3 className="maint-heading">Players &amp; hours played</h3></summary>
             <PlayerHistory game={game} onOpenUrl={onOpenUrl} />
           </details>
 

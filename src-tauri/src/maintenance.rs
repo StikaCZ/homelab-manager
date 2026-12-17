@@ -59,7 +59,7 @@ for n in $NAMES; do
   elif [ -n "$custom" ] && [ "$custom" != "<no value>" ]; then
     PATHS="$PATHS $custom"
   else
-    PATHS="$PATHS $(docker inspect -f '{{range .Mounts}}{{.Destination}} {{end}}' "$n" | tr ' ' '\n' | grep -vi cache | tr '\n' ' ')"
+    PATHS="$PATHS $(docker inspect -f '{{range .Mounts}}{{if .RW}}{{.Destination}} {{end}}{{end}}' "$n" | tr ' ' '\n' | grep -vi cache | grep -v -e docker.sock -e '^/proc' -e '^/sys' -e '^/dev' -e '^/etc/localtime' -e '^/run' | tr '\n' ' ')"
   fi
 done
 VF=""; for n in $NAMES; do VF="$VF --volumes-from $n"; done
@@ -77,7 +77,8 @@ pub(crate) const BACKUP_SCRIPT: &str = r#"
 mkdir -p "$DEST" || exit 1
 FILE="$ID-$(date +%Y%m%d-%H%M%S).tar.gz"
 [ "$RUNNING" -gt 0 ] && dc stop >/dev/null 2>&1
-docker run --rm $VF -v "$DEST":/backup alpine:3 tar czf "/backup/$FILE" $PATHS 2>/tmp/hm-backup.err
+# Caches the game rebuilds by itself are left out (Distant Horizons' far view, live map pictures).
+docker run --rm $VF -v "$DEST":/backup alpine:3 tar czf "/backup/$FILE" --exclude='*/DistantHorizons.sqlite*' --exclude='*/squaremap/web/tiles' $PATHS 2>/tmp/hm-backup.err
 RC=$?
 [ "$RUNNING" -gt 0 ] && dc start >/dev/null 2>&1
 if [ $RC -ne 0 ]; then
@@ -101,7 +102,7 @@ start_again() { [ "$RUNNING" -gt 0 ] && dc start >/dev/null 2>&1; true; }
 SAFETY="$ID-before-restore-$(date +%Y%m%d-%H%M%S).tar.gz"
 docker run --rm -e KEEP="$FILE" -v "$DEST":/backup alpine:3 sh -c \
   'for f in /backup/*-before-restore-*.tar.gz; do [ -e "$f" ] && [ "${f##*/}" != "$KEEP" ] && rm -f "$f"; done; true'
-if ! docker run --rm $VF -v "$DEST":/backup alpine:3 tar czf "/backup/$SAFETY" $PATHS 2>/tmp/hm-restore.err; then
+if ! docker run --rm $VF -v "$DEST":/backup alpine:3 tar czf "/backup/$SAFETY" --exclude='*/DistantHorizons.sqlite*' --exclude='*/squaremap/web/tiles' $PATHS 2>/tmp/hm-restore.err; then
   start_again
   echo "Couldn't make a safety copy of the current data, so nothing was restored." >&2
   grep -v 'Removing leading' /tmp/hm-restore.err | tail -2 >&2

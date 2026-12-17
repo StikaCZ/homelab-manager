@@ -20,8 +20,10 @@ export function ServiceHealthCard({ id, onTab }: { id: string; onTab: (t: PanelT
     let stopped = false;
     cpuHist.current = [];
     memHist.current = [];
+    let inFlight = false; // a slow server mustn't pile checks up
     const tick = async () => {
-      if (document.hidden) return;
+      if (document.hidden || inFlight) return;
+      inFlight = true;
       try {
         const next = await api.serviceHealth(id);
         if (stopped) return;
@@ -33,6 +35,8 @@ export function ServiceHealthCard({ id, onTab }: { id: string; onTab: (t: PanelT
         setError(null);
       } catch (e) {
         if (!stopped) setError(errorText(e));
+      } finally {
+        inFlight = false;
       }
     };
     tick();
@@ -64,7 +68,7 @@ export function ServiceHealthCard({ id, onTab }: { id: string; onTab: (t: PanelT
     <section className="health-box">
       <h3 className="maint-heading"><Gauge size={16} /> Health &amp; lag</h3>
       {error && <div className="logs-error">{error}</div>}
-      <p className={`health-verdict ${h.verdict === "good" ? "ok" : "bad"}`}>
+      <p className={`health-verdict ${h.verdict === "good" ? "ok" : h.verdict === "watch" ? "watch" : "bad"}`}>
         {h.verdict === "good" ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
         {h.verdict === "good" ? "Healthy." : h.verdict === "watch" ? "Mostly fine, but keep an eye on it:" : "Something's wrong:"}
       </p>

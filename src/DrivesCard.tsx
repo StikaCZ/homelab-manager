@@ -40,7 +40,13 @@ export function DrivesCard() {
   const moving = !!r?.moving?.active;
   useEffect(() => {
     if (!moving) return;
-    const t = setInterval(() => !document.hidden && load(), 5000);
+    // The full report is heavy (disk sizes, health checks): one at a time, every 15 s.
+    let inFlight = false;
+    const t = setInterval(async () => {
+      if (document.hidden || inFlight) return;
+      inFlight = true;
+      try { await load(); } finally { inFlight = false; }
+    }, 15000);
     return () => clearInterval(t);
   }, [moving]);
 

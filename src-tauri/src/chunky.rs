@@ -15,7 +15,7 @@ const SCRIPT_PATH: &str = "/opt/homelab/bin/homelab-chunky";
 const WANT: &str = "/opt/homelab/chunky-auto.want";
 const MARK: &str = "# homelab-manager chunky";
 /// The second line of chunky.py: an older copy on the server is replaced.
-const SCRIPT_STAMP: &str = "# homelab-manager chunky script 6";
+const SCRIPT_STAMP: &str = "# homelab-manager chunky script 7";
 /// The Distant Horizons job (see chunky.py).
 const DH_JOB: &str = "/opt/homelab/dh-pregen.json";
 
@@ -496,7 +496,12 @@ pub async fn chunky_auto(enabled: bool) -> Result<(), String> {
         install_script().await?;
     }
     // Turning it on also replaces an older hand-made chunky-auto job, so the two don't fight.
-    let line = if enabled { format!("echo '* * * * * {SCRIPT_PATH} >/dev/null 2>&1 {MARK}'") } else { "true".into() };
+    // Turning it off keeps the minute check until Distant Horizons' threads are put back (it then does nothing).
+    let line = if enabled {
+        format!("echo '* * * * * {SCRIPT_PATH} >/dev/null 2>&1 {MARK}'")
+    } else {
+        format!("if [ -f /opt/homelab/dh-threads-after-chunky ]; then echo '* * * * * {SCRIPT_PATH} >/dev/null 2>&1 {MARK}'; fi")
+    };
     let old = if enabled { " | grep -v '/chunky-auto$'" } else { "" };
     ssh::run_script(format!("{CRON_CHECK}\n{{ crontab -l 2>/dev/null | grep -vF '{MARK}'{old}; {line}; }} | crontab -\n")).await.map(|_| ())
 }

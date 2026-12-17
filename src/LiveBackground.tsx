@@ -46,11 +46,16 @@ export function LiveBackground({ kind, accent: accentProp, preview = false }: { 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
     fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(main);
-    window.addEventListener("resize", fit);
-
     const draw = SCENES[kind]?.(ctx, () => ({ w, h }), accent, bg) ?? SCENES.stars(ctx, () => ({ w, h }), accent, bg);
+    // Resizing clears the canvas: with motion off (one still picture), draw it again.
+    const onResize = () => {
+      fit();
+      if (still) draw(0, 0);
+    };
+    const ro = new ResizeObserver(onResize);
+    ro.observe(main);
+    window.addEventListener("resize", onResize);
+
     let raf = 0, last = 0, t = 0;
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
@@ -65,7 +70,7 @@ export function LiveBackground({ kind, accent: accentProp, preview = false }: { 
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
-      window.removeEventListener("resize", fit);
+      window.removeEventListener("resize", onResize);
     };
   }, [kind, accentProp, preview]);
 

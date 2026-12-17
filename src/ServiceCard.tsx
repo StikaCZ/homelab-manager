@@ -225,7 +225,7 @@ export function ServiceCard({ service: s, busy, usage, disabled, onAction, onOpe
               disabled={disabled || !!busy}
               onClick={() => (confirmStop ? (setConfirmStop(false), onAction("stop")) : setConfirmStop(true))}
             >
-              {busy === "stop" ? <span className="spinner" /> : <Square size={13} />} {confirmStop ? "Click again to stop" : "Stop"}
+              {busy === "stop" ? <span className="spinner" /> : <Square size={13} />} {confirmStop ? "Confirm stop" : "Stop"}
             </button>
           ) : (
             <button className="btn wide start" disabled={disabled || !!busy} onClick={() => onAction("start")}>

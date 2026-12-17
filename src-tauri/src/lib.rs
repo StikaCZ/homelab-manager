@@ -12,6 +12,7 @@ mod disk;
 mod docker;
 mod doctor;
 mod drives;
+mod economy;
 mod game;
 mod gamemods;
 mod gamerules;
@@ -24,10 +25,12 @@ mod livemap;
 mod maintenance;
 mod map;
 mod media;
+mod modconfig;
 mod mods;
 mod nightly;
 mod offsite;
 mod players;
+mod playtime;
 mod public;
 mod rustmods;
 mod schedules;
@@ -35,10 +38,13 @@ mod scripts;
 mod security;
 mod settings;
 mod setup;
+mod shopedit;
+mod shoptools;
 mod ssh;
 mod stats;
 mod svchealth;
 mod statuspage;
+mod system;
 mod tmod;
 mod upnp;
 mod versions;
@@ -193,6 +199,43 @@ pub fn run() {
             livemap::live_map_render,
             border::mc_border,
             border::mc_border_set,
+            economy::economy_report,
+            economy::economy_available,
+            economy::economy_mods,
+            playtime::playtime_get,
+            playtime::playtime_set,
+            shopedit::shop_get,
+            shopedit::shop_settings_set,
+            shopedit::shop_prices_set,
+            shopedit::shop_category_set,
+            shopedit::shop_rules_set,
+            shopedit::shop_prices_preview,
+            shopedit::shop_rarity,
+            shopedit::shop_rarity_adjust,
+            shopedit::shop_rarity_rebase,
+            shopedit::extras_get,
+            shoptools::shop_sales,
+            shoptools::shop_item_info,
+            shoptools::shop_history,
+            shoptools::shop_history_restore,
+            shoptools::shop_profiles,
+            shoptools::shop_profile_save,
+            shoptools::shop_profile_apply,
+            shoptools::shop_profile_delete,
+            shoptools::shop_item_add,
+            shoptools::shop_category_rename,
+            shoptools::shop_categories_order,
+            shoptools::rare_get,
+            shoptools::rare_item_set,
+            shoptools::rare_black_market_set,
+            system::system_updates_get,
+            system::system_updates_install,
+            system::system_reboot,
+            system::system_reboot_cancel,
+            shopedit::extras_set,
+            modconfig::mod_config_list,
+            modconfig::mod_config_read,
+            modconfig::mod_config_write,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Homelab Manager");

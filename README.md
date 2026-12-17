@@ -5,6 +5,8 @@ all from one app on your PC, or from any browser.
 
 No account, no cloud: the app talks straight to your server.
 
+**Something broke?** See the [fix-it guide](FIX-IT.md).
+
 ---
 
 ## What you need
