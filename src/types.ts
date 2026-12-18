@@ -348,6 +348,8 @@ export interface LastCopy {
   files: number;
   bytes: number;
   error: string | null;
+  /** Old backups deleted from this PC after the copy (keeps the newest 3 per service). */
+  pruned?: number;
 }
 
 export interface OffsiteStatus {

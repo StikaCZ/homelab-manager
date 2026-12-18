@@ -64,8 +64,8 @@ export function OffsiteCard({ copying, onCopy }: { copying: boolean; onCopy: () 
         {error && <div className="logs-error">{error}</div>}
         {last && !last.ok && last.error && <div className="logs-error">{last.error}</div>}
         <p className="small subtle">
-          All backups live on the server's own disk, so a second copy here protects you if that disk ever fails. Only new backups are copied, and
-          nothing is deleted on this PC, so it keeps a longer history than the server does.
+          All backups live on the server's own disk, so a second copy here protects you if that disk ever fails. This PC keeps the newest 3
+          backups of each server; older ones are removed after each copy so they don't fill your disk.
         </p>
 
         <div className="nightly-controls">
@@ -100,7 +100,10 @@ export function OffsiteCard({ copying, onCopy }: { copying: boolean; onCopy: () 
           {last?.ok && (
             <>
               <dt>Last copy</dt>
-              <dd>{last.files === 0 ? "nothing new" : `${last.files} new · ${bytes(last.bytes)}`}</dd>
+              <dd>
+                {last.files === 0 ? "nothing new" : `${last.files} new · ${bytes(last.bytes)}`}
+                {last.pruned ? ` · ${last.pruned} old removed` : ""}
+              </dd>
             </>
           )}
         </dl>
