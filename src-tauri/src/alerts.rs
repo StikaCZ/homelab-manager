@@ -62,6 +62,8 @@ if [ "${CHECK_CRASH:-1}" = 1 ]; then
       fi
       if [ -n "$bad" ] && [ "$prev_bad" != "$bad" ]; then
         send "$name $bad" high "rotating_light" "Check its logs in Homelab Manager."; put "${key}_bad" "$bad"
+        # Optional: the AI helper explains it in a follow-up message (skipped if the AI's PC is off).
+        [ -x /opt/homelab/bin/homelab-ai ] && { /opt/homelab/bin/homelab-ai explain "$name" "$bad" >/dev/null 2>&1 & }
       elif [ -z "$bad" ] && [ -n "$prev_bad" ] && [ "$status" = "running" ]; then
         send "$name is running again" default "white_check_mark" "It recovered."; put "${key}_bad" ""
       fi

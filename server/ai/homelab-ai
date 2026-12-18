@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+"""Homelab AI helper (runs on the home server).
+
+  homelab-ai explain <container> "<what happened>"   AI explanation of a crash, sent as a follow-up alert
+  homelab-ai daily                                   morning summary of the last 24 hours, sent as an alert
+  homelab-ai daily --print                           the same, printed instead of sent (for testing)
+
+The AI runs on the gaming PC (Ollama). If it's off or busy, the crash follow-up is skipped and
+the daily summary is sent as plain numbers instead. Settings: /opt/homelab/ai.conf
+Alerts go wherever the normal alerts go (ntfy topic and Discord webhook in /opt/homelab/alerts.conf).
+Nothing here changes the servers: it only reads logs and sends messages.
+"""
+import collections
+import datetime as dt
+import glob
+import gzip
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.request
+
+ALERTS_CONF = "/opt/homelab/alerts.conf"
+AI_CONF = "/opt/homelab/ai.conf"
+MC = "/opt/homelab/minecraft/data"
+EVENTS = "/opt/homelab/players/events.tsv"
+BACKUPS = "/opt/homelab/backups"
+LOG = "/opt/homelab/logs/ai.log"
+
+
+def conf(path):
+    out = {}
+    try:
+        for line in open(path):
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                out[k.strip()] = v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return out
+
+
+def log(msg):
+    try:
+        with open(LOG, "a") as f:
+            f.write("%s %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S"), msg))
+    except OSError:
+        pass
+
+
+def ask_ai(prompt, max_seconds=150):
+    """Ask the AI on the gaming PC. Returns None if it's off, busy or too slow."""
+    c = conf(AI_CONF)
+    url = c.get("OLLAMA_URL", "http://100.100.25.12:11434").rstrip("/")
+    body = {"model": c.get("MODEL", "qwen3:8b"), "prompt": prompt, "stream": False, "think": False,
+            "options": {"temperature": 0.3, "num_ctx": 8192}}
+    try:
+        req = urllib.request.Request(url + "/api/generate", json.dumps(body).encode(), {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=max_seconds) as r:
+            text = json.load(r).get("response", "").strip()
+        text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
+        return text or None
+    except Exception as e:  # PC off, Ollama stopped, timeout...
+        log("AI not reachable: %s" % e)
+        return None
+
+
+def send(title, message, priority="default", tags="robot"):
+    c = conf(ALERTS_CONF)
+    sent = False
+    if c.get("TOPIC"):
+        try:
+            req = urllib.request.Request(c.get("NTFY_URL", "https://ntfy.sh").rstrip("/") + "/" + c["TOPIC"], message.encode(),
+                                         {"Title": title.encode("ascii", "replace").decode(), "Priority": priority, "Tags": tags})
+            urllib.request.urlopen(req, timeout=20).read()
+            sent = True
+        except Exception as e:
+            log("ntfy failed: %s" % e)
+    if c.get("DISCORD_WEBHOOK", "").startswith("https://"):
+        try:
+            payload = json.dumps({"content": ("**%s**\n%s" % (title, message))[:1900]}).encode()
+            urllib.request.urlopen(urllib.request.Request(c["DISCORD_WEBHOOK"], payload, {"Content-Type": "application/json"}), timeout=20).read()
+            sent = True
+        except Exception as e:
+            log("discord failed: %s" % e)
+    return sent
+
+
+def sh(args, limit=200_000):
+    try:
+        p = subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=60)
+        return (p.stdout + p.stderr)[-limit:]
+    except Exception:
+        return ""
+
+
+def problem_lines(text, n=60):
+    keep = [l for l in text.splitlines() if re.search(r"/(WARN|ERROR|FATAL)\]|Exception|Caused by|Error:|error:|FATAL|panic|Killed|OutOfMemory", l)]
+    return keep[-n:]
+
+
+# ---------------------------------------------------------------- crash explanation
+
+def explain(container, what):
+    logs = sh(["docker", "logs", "--tail", "400", container])
+    lines = problem_lines(logs) or logs.splitlines()[-40:]
+    crash = ""
+    if container == "minecraft":
+        reports = sorted(glob.glob(MC + "/crash-reports/*.txt"), key=os.path.getmtime)
+        if reports and time.time() - os.path.getmtime(reports[-1]) < 1800:
+            head = open(reports[-1], errors="replace").read().splitlines()[:60]
+            crash = "\n".join(l for l in head if l.strip())[:3000]
+    prompt = (
+        "You help a non-technical person run a home game server. The server '%s' just %s.\n"
+        "Below are its latest warning/error log lines%s. In at most 5 short lines, plain words, no markdown headings:\n"
+        "1) what most likely went wrong, 2) what to do now (prefer: restart it from the Homelab Manager app, "
+        "switch off a mod that was just added, or restore last night's backup). If unsure, say so.\n\n"
+        "LOG:\n%s\n%s" % (container, what, " and crash report" if crash else "", "\n".join(lines)[-6000:],
+                          ("\nCRASH REPORT:\n" + crash) if crash else ""))
+    answer = ask_ai(prompt)
+    if not answer:
+        return
+    send("Why %s %s (AI)" % (container, what[:60]), answer[:1500], "default", "robot")
+    log("explained %s: %s" % (container, what))
+
+
+# ---------------------------------------------------------------- daily summary
+
+def since_hours(hours):
+    return dt.datetime.now(dt.timezone.utc).replace(tzinfo=None) - dt.timedelta(hours=hours)
+
+
+def playtime_24h():
+    start = since_hours(24)
+    on, total = {}, collections.Counter()
+    try:
+        rows = [l.rstrip("\n").split("\t") for l in open(EVENTS)]
+    except OSError:
+        return {}
+    for r in rows:
+        if len(r) < 3 or r[1] != "minecraft":
+            continue
+        t = dt.datetime.fromisoformat(r[0][:19])
+        kind, name = r[2], (r[3] if len(r) > 3 else "")
+        if kind == "join":
+            on[name] = t
+        elif kind == "leave" and name in on:
+            a = max(on.pop(name), start)
+            if t > a:
+                total[name] += (t - a).total_seconds()
+        elif kind in ("stop", "restart"):
+            for n, s in list(on.items()):
+                a = max(s, start)
+                if t > a:
+                    total[n] += (t - a).total_seconds()
+            on.clear()
+    now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+    for n, s in on.items():  # still online
+        total[n] += (now - max(s, start)).total_seconds()
+    return {n: round(s / 3600, 1) for n, s in total.most_common() if s >= 300}
+
+
+def lag_24h():
+    cutoff = since_hours(24)
+    count, worst = 0, 0
+    files = sorted(glob.glob(MC + "/logs/*.log.gz"), key=os.path.getmtime)[-3:] + [MC + "/logs/latest.log"]
+    for f in files:
+        try:
+            if time.time() - os.path.getmtime(f) > 3 * 86400:
+                continue
+            fh = gzip.open(f, "rt", errors="replace") if f.endswith(".gz") else open(f, errors="replace")
+            for line in fh:
+                if "Can't keep up" not in line:
+                    continue
+                m = re.match(r"\[(\d\d)(\w{3})(\d{4}) (\d\d:\d\d:\d\d)", line)
+                if m:
+                    t = dt.datetime.strptime("%s %s %s %s" % m.groups(), "%d %b %Y %H:%M:%S")
+                    if t < cutoff:
+                        continue
+                ms = re.search(r"Running (\d+)ms", line)
+                count += 1
+                worst = max(worst, int(ms.group(1)) if ms else 0)
+        except OSError:
+            pass
+    return count, worst / 1000
+
+
+def crashes_24h():
+    out = []
+    for f in glob.glob(MC + "/crash-reports/*.txt"):
+        if time.time() - os.path.getmtime(f) < 86400:
+            desc = next((l for l in open(f, errors="replace") if l.startswith("Description:")), "Description: ?").strip()
+            out.append(desc.replace("Description: ", ""))
+    return out
+
+
+def earners_24h():
+    start = time.time() - 86400
+    earned = collections.Counter()
+    for f in sorted(glob.glob(MC + "/config/economycraft/logs/transactions-*.log"))[-2:]:
+        for line in open(f, errors="replace"):
+            try:
+                t = json.loads(line)
+                ts = dt.datetime.fromisoformat(t["time"][:19] + "+00:00").timestamp()
+            except Exception:
+                continue
+            if ts >= start and t.get("source") == "economycraft:shop_sale":
+                earned[t.get("player_name", "?")] += abs(int(t.get("amount", 0)))
+    return earned.most_common(3)
+
+
+def backups_status():
+    old, newest = [], None
+    for d in sorted(os.listdir(BACKUPS)):
+        p = os.path.join(BACKUPS, d)
+        if not os.path.isdir(p) or d == "premigration":
+            continue
+        files = [os.path.join(p, f) for f in os.listdir(p) if f.endswith((".tar.gz", ".tar", ".zip"))]
+        if not files:
+            continue
+        t = max(os.path.getmtime(f) for f in files)
+        newest = max(newest or 0, t)
+        if time.time() - t > 30 * 3600:
+            old.append(d)
+    fails = []
+    try:
+        last = open(BACKUPS + "/nightly.log").read().split("=== ")[-1]
+        fails = [l.split("\t")[1] for l in last.splitlines() if l.startswith("FAIL")]
+    except Exception:
+        pass
+    return old, fails
+
+
+def daily(print_only=False):
+    play = playtime_24h()
+    lag_n, lag_worst = lag_24h()
+    crashes = crashes_24h()
+    earners = earners_24h()
+    old, fails = backups_status()
+    st = os.statvfs("/")
+    disk_pct = 100 - st.f_bavail * 100 // st.f_blocks
+    mc_up = sh(["docker", "inspect", "-f", "{{.State.Running}}", "minecraft"]).strip() == "true"
+    facts = [
+        "Minecraft is %s." % ("running" if mc_up else "NOT running"),
+        "Players in the last 24h (hours): %s" % (", ".join("%s %.1f" % kv for kv in play.items()) or "nobody played"),
+        "Lag warnings in the last 24h: %d%s" % (lag_n, (", worst %.0f seconds behind" % lag_worst) if lag_n else ""),
+        "Crashes in the last 24h: %s" % ("; ".join(crashes) or "none"),
+        "Top earners selling to the shop: %s" % (", ".join("%s $%s" % (n, f"{a:,}") for n, a in earners) or "none"),
+        "Backups: %s" % ("FAILED: " + ", ".join(fails) if fails else ("OLD (over 30h): " + ", ".join(old) if old else "all OK last night")),
+        "Disk %d%% full." % disk_pct,
+    ]
+    plain = "\n".join("• " + f for f in facts)
+    prompt = ("Write a friendly morning summary of a home Minecraft server for its owner, from these facts. "
+              "At most 6 short lines, plain text with a few emojis, no headings. Mention problems first and say what to do "
+              "(lag: pause Chunky or restart from the app; failed backups: check Backups in the app). Don't invent anything.\n\n" + plain)
+    text = ask_ai(prompt) or plain
+    if print_only:
+        print(text)
+        print("\n(facts)\n" + plain)
+        return
+    send("Good morning: homelab summary", text[:1800], "low", "sunrise")
+    log("daily summary sent")
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    if args[:1] == ["explain"] and len(args) >= 3:
+        explain(args[1], args[2])
+    elif args[:1] == ["daily"]:
+        daily("--print" in args)
+    else:
+        print(__doc__)
+        sys.exit(1)

@@ -68,11 +68,18 @@ for c, kind in KIND.items():
     newest, last_ip = since, ""
     # Split on newlines only: Minecraft's console redraws its prompt with a carriage return
     # inside each line, and splitting there would separate the message from its timestamp.
+    last_t = None
     for raw in logs.split("\n"):
         m = TS.match(raw.replace("\r", ""))
-        if not m:
+        if m:
+            t, msg = m.group(1), m.group(2)
+            last_t = t
+        elif last_t and raw.strip():
+            # A message continued on the next line without its own timestamp (the console's
+            # prompt redraw splits some lines): it belongs to the line before.
+            t, msg = last_t, raw
+        else:
             continue
-        t, msg = m.group(1), m.group(2)
         if since and t <= since:
             continue
         newest = t
