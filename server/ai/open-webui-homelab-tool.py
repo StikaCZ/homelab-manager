@@ -18,6 +18,7 @@ LOGS = "/homelab/logs"
 MC_LOGS = "/homelab/minecraft-logs"
 MC_CRASHES = "/homelab/minecraft-crashes"
 PLAYERS = "/homelab/players/state.json"
+EVENTS = "/homelab/players/events.tsv"
 ACTIONS_URL = "http://172.17.0.1:8765/"          # homelab-actions on the server (fixed list only)
 ACTIONS_TOKEN = "/homelab/ai-actions.token"
 PC_URL = "http://100.100.25.12:11500/status"     # read-only status of the gaming PC (Tailscale)
@@ -257,3 +258,95 @@ class Tools:
         saved, so only do this when the user asks.
         """
         return self._act({"do": "backup"})
+
+
+
+    # ------------------------------------------------------------ player playtime (read-only)
+
+    def player_playtime(self, player: str = "", days: int = 0, game: str = "minecraft") -> str:
+        """
+        How long players have played: total hours per player (most first), number of sessions, last seen, and who is online now.
+        Use this for "how long has X played?", "who plays the most?", "how many hours this week?", "when was X last on?".
+        :param player: one player's name to show in detail (leave empty for everyone)
+        :param days: only count the last N days (0 = all time; 1 = last 24 hours; 7 = this week)
+        :param game: minecraft, terraria or rust
+        """
+        from datetime import datetime as D, timedelta, timezone
+        game = (game or "minecraft").lower().strip()
+        days = max(0, int(days or 0))
+        now = D.now(timezone.utc).replace(tzinfo=None)
+        start = now - timedelta(days=days) if days else None
+        try:
+            rows = [l.rstrip("\n").split("\t") for l in open(EVENTS, errors="replace")]
+        except OSError as e:
+            return "Couldn't read the player history (%s)." % e
+        on, total, sessions, last, first, seen = {}, {}, {}, {}, {}, {}
+
+        def add(name, a, b):
+            if start and b <= start:
+                return
+            a = max(a, start) if start else a
+            if b > a:
+                total[name] = total.get(name, 0) + (b - a).total_seconds()
+
+        for r in rows:
+            if len(r) < 3 or r[1] != game:
+                continue
+            try:
+                t = D.fromisoformat(r[0][:19])
+            except ValueError:
+                continue
+            kind, name = r[2], (r[3] if len(r) > 3 else "")
+            if kind in ("join", "leave") and name:
+                k = (kind, name)
+                if k in seen and (t - seen[k]).total_seconds() <= 5:   # the same event recorded twice
+                    continue
+                seen[k] = t
+            if kind == "join" and name:
+                if name in on:
+                    add(name, on[name], t)
+                on[name] = t
+                first.setdefault(name, t)
+                if not start or t >= start:
+                    sessions[name] = sessions.get(name, 0) + 1
+            elif kind == "leave" and name in on:
+                add(name, on.pop(name), t)
+                last[name] = t
+            elif kind in ("stop", "restart"):
+                for n, a in list(on.items()):
+                    add(n, a, t)
+                    last[n] = t
+                on.clear()
+        try:
+            online = set(json.load(open(PLAYERS)).get("_online", {}).get(game, []) or [])
+        except Exception:
+            online = set()
+        for n, a in on.items():
+            if n in online:
+                add(n, a, now)
+                last[n] = now
+
+        def hm(sec):
+            h, m = int(sec // 3600), int(sec % 3600 // 60)
+            return "%dh %02dm" % (h, m) if h else "%dm" % m
+
+        def ago(t):
+            d = (now - t).total_seconds()
+            return "online now" if d < 120 else ("%.0f min ago" % (d / 60) if d < 3600 else ("%.1f hours ago" % (d / 3600) if d < 86400 else "%.1f days ago" % (d / 86400)))
+
+        span = "in the last %d day(s)" % days if days else "all time (since recording started %s)" % (min(first.values()).strftime("%d %b") if first else "?")
+        if player:
+            match = [n for n in set(total) | set(first) if n.lower() == player.lower().strip()] or [n for n in set(total) | set(first) if player.lower().strip() in n.lower()]
+            if not match:
+                return "No %s history for a player called '%s'. Known players: %s" % (game, player, ", ".join(sorted(first)) or "none")
+            n = match[0]
+            return "%s on %s, %s: played %s over %d session(s); first seen %s; last seen %s." % (
+                n, game, span, hm(total.get(n, 0)), sessions.get(n, 0), first[n].strftime("%d %b %Y") if n in first else "?",
+                "online now" if n in online else (ago(last[n]) if n in last else "?"))
+        if not total:
+            return "Nobody played %s %s." % (game, span)
+        lines = ["%s playtime, %s (times in UTC; UK time is the same in winter):" % (game.capitalize(), span)]
+        for n, sec in sorted(total.items(), key=lambda kv: -kv[1]):
+            lines.append("- %s: %s, %d session(s), %s" % (n, hm(sec), sessions.get(n, 0), "ONLINE NOW" if n in online else "last seen " + (ago(last[n]) if n in last else "?")))
+        lines.append("Total: %s across %d player(s)." % (hm(sum(total.values())), len(total)))
+        return "\n".join(lines)
