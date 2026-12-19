@@ -10,7 +10,7 @@ You don't have to do anything for these. They keep working even if you never ope
 
 - **Crashes and power cuts:** every server restarts by itself when the server PC comes back on.
 - **Backups:** every night at 4am, each server is backed up on the server (`/opt/homelab/backups`).
-  The desktop app also copies them to your PC (`~/HomelabBackups`) every 6 hours while it's open.
+  They are **only on the server** (copying them to your PC is switched off to save space; turn it back on in the app's Backups page if you want a second copy).
 - **Updates:** switched on in the app's **Schedules** page; runs at 3:30am, with a backup first.
 - **Alerts:** if a server crashes or the disk fills up, you get a message (if you set alerts up).
 
@@ -73,7 +73,7 @@ You don't have to do anything for these. They keep working even if you never ope
   Then click **Update the app** again.
 
 ### The server PC died (broken disk, won't boot)
-Your data is safe in the backups on your PC (`~/HomelabBackups`).
+Backups are only kept on the server's disk, so if that disk died they're gone too. If you switched copying to your PC back on (Backups page), they're in `~/HomelabBackups`.
 1. Install Linux (Debian) and Docker on the new or repaired server, following the README's **Install** section.
 2. Open the app, connect it to the new server, and add the same servers again.
 3. For each server: **Backups & updates → Restore** and pick the newest backup.
@@ -119,7 +119,6 @@ sudo reboot
 |---|---|
 | Each server's files | `/opt/homelab/<server>/` on the server |
 | Backups (on the server) | `/opt/homelab/backups/<server>/` |
-| Backups (on your PC) | `~/HomelabBackups/<server>/` |
 | Minecraft world, mods, configs | `/opt/homelab/minecraft/data/` |
 | Shop prices (EconomyCraft) | `/opt/homelab/minecraft/data/config/economycraft/prices.json` (old versions sit next to it) |
 | Logs of the app's background jobs | `/opt/homelab/logs/` |
