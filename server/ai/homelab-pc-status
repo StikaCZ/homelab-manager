@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Gaming PC status for the homelab AI: READ-ONLY.
+
+Answers GET /status with the PC's GPU, CPU, memory, disk, uptime and AI models as JSON.
+It can't change anything and takes no input. It only listens on this PC's Tailscale address,
+so only your own Tailscale devices (the home server) can reach it.
+Runs as a user service: systemctl --user status homelab-pc-status
+"""
+import json
+import os
+import shutil
+import subprocess
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+PORT = 11500
+
+
+def tailscale_ip():
+    for cmd in (["tailscale", "ip", "-4"],):
+        try:
+            ip = subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout.split()[0]
+            if ip.startswith("100."):
+                return ip
+        except Exception:
+            pass
+    return "100.100.25.12"
+
+
+def gpu():
+    try:
+        q = "name,utilization.gpu,temperature.gpu,memory.used,memory.total,power.draw,fan.speed"
+        out = subprocess.run(["nvidia-smi", "--query-gpu=" + q, "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=10).stdout.strip().split(", ")
+        name, util, temp, used, total, power, fan = out
+        return {"name": name, "busy_percent": int(float(util)), "temp_c": int(float(temp)),
+                "vram_used_mb": int(float(used)), "vram_total_mb": int(float(total)),
+                "power_w": round(float(power)) if power not in ("[N/A]", "") else None,
+                "fan_percent": int(float(fan)) if fan not in ("[N/A]", "") else None}
+    except Exception as e:
+        return {"error": "couldn't read the graphics card (%s)" % e}
+
+
+def cpu_percent():
+    def snap():
+        v = [int(x) for x in open("/proc/stat").readline().split()[1:]]
+        return sum(v), v[3] + v[4]
+    t1, i1 = snap()
+    time.sleep(0.5)
+    t2, i2 = snap()
+    return round(100 * (1 - (i2 - i1) / max(1, t2 - t1)))
+
+
+def cpu_temp():
+    for d in sorted(os.listdir("/sys/class/hwmon")):
+        try:
+            name = open("/sys/class/hwmon/%s/name" % d).read().strip()
+            if name in ("k10temp", "coretemp", "zenpower"):
+                return round(int(open("/sys/class/hwmon/%s/temp1_input" % d).read()) / 1000)
+        except OSError:
+            pass
+    return None
+
+
+def memory():
+    m = {}
+    for line in open("/proc/meminfo"):
+        k, v = line.split(":", 1)
+        m[k] = int(v.split()[0]) * 1024
+    return {"total_gb": round(m["MemTotal"] / 1e9, 1), "available_gb": round(m["MemAvailable"] / 1e9, 1),
+            "swap_used_gb": round((m.get("SwapTotal", 0) - m.get("SwapFree", 0)) / 1e9, 1)}
+
+
+def disks():
+    out = {}
+    for label, path in (("system", "/"), ("home", os.path.expanduser("~"))):
+        try:
+            u = shutil.disk_usage(path)
+            out[label] = {"free_gb": round(u.free / 1e9), "total_gb": round(u.total / 1e9),
+                          "used_percent": round(100 * u.used / u.total)}
+        except OSError:
+            pass
+    return out
+
+
+def ollama():
+    def get(p):
+        with urllib.request.urlopen("http://127.0.0.1:11434" + p, timeout=5) as r:
+            return json.load(r)
+    try:
+        tags = get("/api/tags").get("models", [])
+        ps = get("/api/ps").get("models", [])
+        return {"running": True,
+                "installed": [{"name": m["name"], "size_gb": round(m["size"] / 1e9, 1)} for m in tags],
+                "loaded_now": [{"name": m["name"], "on_graphics_card_percent": round(100 * m.get("size_vram", 0) / max(1, m["size"]))} for m in ps]}
+    except Exception as e:
+        return {"running": False, "error": str(e)}
+
+
+def status():
+    up = float(open("/proc/uptime").read().split()[0])
+    return {"pc": os.uname().nodename, "uptime_hours": round(up / 3600, 1),
+            "cpu": {"busy_percent": cpu_percent(), "temp_c": cpu_temp(), "load": open("/proc/loadavg").read().split()[:3]},
+            "gpu": gpu(), "memory": memory(), "disks": disks(), "ai": ollama()}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        if self.path.split("?")[0] != "/status":
+            self.send_error(404)
+            return
+        data = json.dumps(status()).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+if __name__ == "__main__":
+    ThreadingHTTPServer((tailscale_ip(), PORT), Handler).serve_forever()

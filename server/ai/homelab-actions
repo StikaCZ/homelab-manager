@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""Homelab actions for the AI (runs on the home server).
+
+A tiny web service the AI chat can call to do a FIXED list of safe things, and nothing else:
+  - start / stop / restart a game server (minecraft, terraria, rust) or jellyfin
+    (Minecraft restarts use the normal 60-second countdown with chat warnings; stops warn and save first)
+  - pause / continue Chunky
+  - send a message to Minecraft chat
+  - start a backup of everything now
+There is no way to run any other command. Every request needs the secret key in
+/opt/homelab/ai-actions.token, and every action is logged to /opt/homelab/logs/ai-actions.log.
+It only listens on the Docker bridge address (not the home network or the internet).
+Kept running by cron:  * * * * * flock -n /tmp/homelab-actions.lock /opt/homelab/bin/homelab-actions
+"""
+import hmac
+import json
+import os
+import re
+import socket
+import struct
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+LISTEN = ("172.17.0.1", 8765)          # docker0: reachable from containers only
+TOKEN_FILE = "/opt/homelab/ai-actions.token"
+LOG = "/opt/homelab/logs/ai-actions.log"
+MC_DIR = "/opt/homelab/minecraft"
+PROPS = MC_DIR + "/data/server.properties"
+SERVERS = {"minecraft", "terraria", "rust", "jellyfin"}
+NEEDS_GB = {"minecraft": 7.0, "rust": 5.0, "terraria": 2.0, "jellyfin": 1.0}  # free memory needed to start
+COOLDOWN = 20                           # seconds between actions
+_last = {"t": 0.0}
+_lock = threading.Lock()
+
+
+def log(msg):
+    os.makedirs(os.path.dirname(LOG), exist_ok=True)
+    with open(LOG, "a") as f:
+        f.write("%s %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S"), msg))
+
+
+def run(args, timeout=180):
+    p = subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=timeout)
+    return p.returncode, (p.stdout + p.stderr).strip()
+
+
+# ---------------------------------------------------------------- Minecraft RCON
+
+def rcon(*commands):
+    props = dict(l.strip().split("=", 1) for l in open(PROPS) if "=" in l and not l.startswith("#"))
+    s = socket.create_connection(("127.0.0.1", int(props.get("rcon.port", 25575))), timeout=10)
+
+    def pkt(i, kind, body):
+        data = struct.pack("<ii", i, kind) + body.encode("utf-8") + b"\x00\x00"
+        s.sendall(struct.pack("<i", len(data)) + data)
+
+    def read():
+        n = struct.unpack("<i", s.recv(4))[0]
+        buf = b""
+        while len(buf) < n:
+            buf += s.recv(n - len(buf))
+        return struct.unpack("<ii", buf[:8])[0], buf[8:-2].decode("utf-8", "replace")
+
+    pkt(1, 3, props.get("rcon.password", ""))
+    if read()[0] == -1:
+        raise RuntimeError("RCON password rejected")
+    out = []
+    for i, c in enumerate(commands, 2):
+        pkt(i, 2, c)
+        out.append(read()[1])
+    s.close()
+    return out
+
+
+def mc_running():
+    return run(["docker", "inspect", "-f", "{{.State.Running}}", "minecraft"])[1] == "true"
+
+
+def mc_tell(text, color="gold"):
+    msg = json.dumps({"text": text, "color": color})
+    return rcon("tellraw @a " + msg)
+
+
+# ---------------------------------------------------------------- actions
+
+def free_gb():
+    for line in open("/proc/meminfo"):
+        if line.startswith("MemAvailable:"):
+            return int(line.split()[1]) / 1e6
+    return 0.0
+
+
+def restart_in_progress():
+    try:
+        pid = open("/opt/homelab/restart.pid").read().strip()
+        return pid and "homelab-restart" in open("/proc/%s/cmdline" % pid, "rb").read().decode(errors="replace")
+    except OSError:
+        return False
+
+
+def power(server, action):
+    if server not in SERVERS:
+        return False, "I can only control: " + ", ".join(sorted(SERVERS)) + "."
+    if action not in ("start", "stop", "restart"):
+        return False, "Action must be start, stop or restart."
+    state = run(["docker", "inspect", "-f", "{{.State.Running}}", server])[1]
+    if state not in ("true", "false"):
+        return False, "%s isn't set up on this server." % server
+    running = state == "true"
+    if action == "start":
+        if running:
+            return True, "%s is already running." % server
+        need = NEEDS_GB.get(server, 2.0)
+        if free_gb() < need:
+            return False, "Not enough free memory to start %s (needs about %.0f GB, %.1f GB free). Stop another server first." % (server, need, free_gb())
+        code, out = run(["docker", "start", server])
+        return code == 0, ("%s is starting. It can take a minute or two." % server) if code == 0 else out[-300:]
+    if not running:
+        return True, "%s is already stopped." % server
+    if server == "minecraft" and action == "restart":
+        if restart_in_progress():
+            return True, "A Minecraft restart countdown is already running."
+        with open("/opt/homelab/restart-args.json", "w") as f:
+            json.dump({"seconds": 60, "reason": "requested in the AI chat"}, f)
+        subprocess.Popen(["nohup", "/opt/homelab/bin/homelab-restart", "/opt/homelab/restart-args.json"],
+                         cwd=MC_DIR, stdin=subprocess.DEVNULL, stdout=open("/opt/homelab/logs/restart.log", "a"),
+                         stderr=subprocess.STDOUT, start_new_session=True)
+        return True, "Minecraft will restart in 60 seconds. Players get countdown warnings in chat and the world is saved first."
+    if server == "minecraft" and action == "stop":
+        try:
+            open("/opt/homelab/chunky-hold", "w").close()
+            mc_tell("⚠ The server is stopping in 10 seconds. Your progress is being saved.")
+            time.sleep(10)
+            rcon("chunky pause", "save-all flush")
+        except Exception as e:
+            log("warning before stop failed: %s" % e)
+        code, out = run(["docker", "stop", "-t", "90", "minecraft"], timeout=150)
+        return code == 0, "Minecraft stopped (world saved)." if code == 0 else out[-300:]
+    code, out = run(["docker", action, server], timeout=150)
+    return code == 0, ("%s: %s done." % (server, action)) if code == 0 else out[-300:]
+
+
+def chunky(action):
+    if action not in ("pause", "continue"):
+        return False, "Chunky action must be pause or continue."
+    if not mc_running():
+        return False, "Minecraft isn't running."
+    reply = rcon("chunky " + action)[0]
+    reply = re.sub(r"§.", "", reply).strip()
+    return True, "Chunky %s: %s" % (action, reply or "done")
+
+
+def say(message):
+    text = re.sub(r"[\x00-\x1f§]", " ", str(message or "")).strip()[:200]
+    if not text:
+        return False, "Empty message."
+    if not mc_running():
+        return False, "Minecraft isn't running."
+    rcon("tellraw @a " + json.dumps([{"text": "[Server] ", "color": "aqua"}, {"text": text, "color": "white"}]))
+    return True, "Sent to Minecraft chat: " + text
+
+
+def backup_now():
+    code, _ = run(["flock", "-n", "/tmp/homelab-backup.lock", "true"])
+    if code != 0:
+        return False, "A backup is already running."
+    if mc_running():
+        try:
+            mc_tell("⚠ A backup starts in 10 seconds: the server pauses for a few minutes and comes back by itself.")
+        except Exception:
+            pass
+    subprocess.Popen(["bash", "-c", "sleep 10; exec /opt/homelab/bin/homelab-backup"], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    return True, "Backup of every server started. Each one stops for a moment while it's saved; Minecraft takes a few minutes. Results appear in the app's Backups page."
+
+
+ACTIONS = {
+    "power": lambda b: power(str(b.get("server", "")).lower().strip(), str(b.get("action", "")).lower().strip()),
+    "chunky": lambda b: chunky(str(b.get("action", "")).lower().strip()),
+    "say": lambda b: say(b.get("message", "")),
+    "backup": lambda b: backup_now(),
+}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def _reply(self, code, obj):
+        data = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        token = open(TOKEN_FILE).read().strip()
+        if not hmac.compare_digest(self.headers.get("X-Token", ""), token):
+            return self._reply(403, {"ok": False, "message": "Wrong key."})
+        try:
+            n = min(int(self.headers.get("Content-Length", 0)), 4096)
+            body = json.loads(self.rfile.read(n) or b"{}")
+        except Exception:
+            return self._reply(400, {"ok": False, "message": "Bad request."})
+        name = str(body.get("do", ""))
+        if name not in ACTIONS:
+            return self._reply(400, {"ok": False, "message": "Unknown action."})
+        with _lock:
+            wait = COOLDOWN - (time.time() - _last["t"])
+            if wait > 0:
+                return self._reply(429, {"ok": False, "message": "Too fast: wait %d seconds before the next action." % wait})
+            _last["t"] = time.time()
+        try:
+            ok, msg = ACTIONS[name](body)
+        except Exception as e:
+            ok, msg = False, "Failed: %s" % e
+        log("%s %s -> %s %s" % (name, json.dumps({k: v for k, v in body.items() if k != "do"})[:200], "OK" if ok else "FAIL", msg[:200]))
+        self._reply(200, {"ok": ok, "message": msg})
+
+
+if __name__ == "__main__":
+    if not os.path.exists(TOKEN_FILE):
+        old = os.umask(0o077)
+        with open(TOKEN_FILE, "w") as f:
+            f.write(os.urandom(24).hex())
+        os.umask(old)
+    ThreadingHTTPServer(LISTEN, Handler).serve_forever()

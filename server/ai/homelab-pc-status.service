@@ -1,0 +1,11 @@
+[Unit]
+Description=Read-only PC status for the homelab AI (GPU, CPU, memory, disk, AI models)
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/bin/homelab-pc-status
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=default.target
