@@ -105,6 +105,9 @@ fn select(key: &'static str, label: &'static str, options: Vec<(&'static str, &'
     Field { key, label, kind: "select", value: String::new(), options, min: None, max: None, help, group: "Basics" }
 }
 
+/// Who may use a Journey mode power (Terraria's serverconfig: 0 locked, 1 host only, 2 everyone).
+const JOURNEY: [(&str, &str); 3] = [("2", "Everyone"), ("1", "Only the host"), ("0", "Nobody")];
+
 fn fields_for(game: &str) -> Vec<Field> {
     match game {
         "minecraft" => mc_fields(),
@@ -113,6 +116,15 @@ fn fields_for(game: &str) -> Vec<Field> {
             num("maxplayers", "Max players", 1, 255, ""),
             text("password", "Server password", "Leave empty for no password."),
             select("secure", "Cheat protection", vec![("1", "On"), ("0", "Off")], "Terraria's built-in protection against some cheats."),
+            select("npcstream", "Enemy smoothness", vec![("60", "Normal"), ("30", "Smoother (more internet use)"), ("15", "Smoothest (most internet use)"), ("0", "Off")], "Stops enemies from skipping around on screen. Smoother uses more of your upload.").group("Gameplay"),
+            num("worldrollbackstokeep", "World save copies to keep", 0, 10, "Terraria keeps this many older copies of the world next to it (on top of the nightly backups).").group("Gameplay"),
+            select("journeypermission_time_setfrozen", "Journey: freeze time", JOURNEY.to_vec(), "Only matters on Journey mode worlds.").group("Journey mode powers"),
+            select("journeypermission_time_setspeed", "Journey: change time speed", JOURNEY.to_vec(), "").group("Journey mode powers"),
+            select("journeypermission_godmode", "Journey: god mode", JOURNEY.to_vec(), "").group("Journey mode powers"),
+            select("journeypermission_setspawnrate", "Journey: enemy spawn rate", JOURNEY.to_vec(), "").group("Journey mode powers"),
+            select("journeypermission_setdifficulty", "Journey: change difficulty", JOURNEY.to_vec(), "").group("Journey mode powers"),
+            select("journeypermission_biomespread_setfrozen", "Journey: stop biome spread", JOURNEY.to_vec(), "").group("Journey mode powers"),
+            select("journeypermission_research", "Journey: research (duplicate items)", JOURNEY.to_vec(), "").group("Journey mode powers"),
         ],
         "rust" => vec![
             text("RUST_SERVER_NAME", "Server name", "Shown in the Rust server browser."),
@@ -445,7 +457,14 @@ pub async fn game_settings(id: String) -> Result<GameSettings, String> {
             ))
             .await?;
             let (conf, list) = out.split_once("@@WORLDS@@").unwrap_or((out.as_str(), ""));
-            let values = parse_kv(conf, '=');
+            let mut values = parse_kv(conf, '=');
+            // Terraria's own defaults for settings the file doesn't mention.
+            for (k, v) in [("npcstream", "60"), ("worldrollbackstokeep", "2")] {
+                values.entry(k.into()).or_insert_with(|| v.into());
+            }
+            for f in fields.iter().filter(|f| f.key.starts_with("journeypermission_")) {
+                values.entry(f.key.into()).or_insert_with(|| "2".into());
+            }
             let current = values.get("world").map(|w| w.rsplit('/').next().unwrap_or(w).to_string()).unwrap_or_default();
             let worlds = list
                 .lines()
