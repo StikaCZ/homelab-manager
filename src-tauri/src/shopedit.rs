@@ -443,13 +443,15 @@ pub struct ServerExtras {
     pub home_cost: i64,
     /// Black Market price = normal price x this.
     pub black_market_multiplier: f64,
-    /// Items in the Black Market each day.
+    /// Items in each Black Market stock.
     pub black_market_slots: i64,
+    /// New Black Market stock every this many hours (1, 2, 3, 4, 6, 8, 12 or 24).
+    pub black_market_hours: i64,
 }
 
 impl Default for ServerExtras {
     fn default() -> Self {
-        ServerExtras { tp_cost: 1000, here_cost: 1000, home_cost: 500, black_market_multiplier: 2.0, black_market_slots: 6 }
+        ServerExtras { tp_cost: 1000, here_cost: 1000, home_cost: 500, black_market_multiplier: 2.0, black_market_slots: 6, black_market_hours: 24 }
     }
 }
 
@@ -468,7 +470,10 @@ pub async fn extras_set(extras: ServerExtras) -> Result<String, String> {
         return Err("The Black Market multiplier must be between 1x and 20x.".into());
     }
     if !(1..=30).contains(&extras.black_market_slots) {
-        return Err("The Black Market can have 1 to 30 items a day.".into());
+        return Err("The Black Market can have 1 to 30 items.".into());
+    }
+    if ![1, 2, 3, 4, 6, 8, 12, 24].contains(&extras.black_market_hours) {
+        return Err("The Black Market can restock every 1, 2, 3, 4, 6, 8, 12 or 24 hours.".into());
     }
     // Merge into the file so settings kept elsewhere (like the Black Market's excluded items) survive.
     let mut file = crate::shoptools::read_json(EXTRAS).await?;
@@ -480,7 +485,7 @@ pub async fn extras_set(extras: ServerExtras) -> Result<String, String> {
     }
     crate::shoptools::write_json(EXTRAS, &file).await?;
     crate::activity::log("minecraft", "Teleport / Black Market prices changed in the app").await;
-    Ok("Saved. Teleport prices change within a minute; the Black Market's number of items changes with the next day's stock.".into())
+    Ok("Saved. Teleport prices change within a minute; Black Market changes apply from its next new stock.".into())
 }
 
 fn short(id: &str) -> &str {
@@ -525,7 +530,7 @@ mod tests {
     #[test]
     fn extras_defaults() {
         let e: ServerExtras = serde_json::from_value(json!({"tpCost": 500})).unwrap();
-        assert_eq!((e.tp_cost, e.here_cost, e.home_cost, e.black_market_slots), (500, 1000, 500, 6));
+        assert_eq!((e.tp_cost, e.here_cost, e.home_cost, e.black_market_slots, e.black_market_hours), (500, 1000, 500, 6, 24));
     }
 
     #[test]

@@ -901,6 +901,8 @@ export interface ServerExtras {
   homeCost: number;
   blackMarketMultiplier: number;
   blackMarketSlots: number;
+  /** New stock every this many hours (1, 2, 3, 4, 6, 8, 12 or 24). */
+  blackMarketHours: number;
 }
 export type Rarity = "common" | "uncommon" | "rare" | "epic" | "legendary";
 /** One rarity tier: "adjust by rarity" sets prices to the baseline times these. */

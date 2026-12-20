@@ -611,7 +611,7 @@ const mockMediaListeners = new Set<(p: MediaProgress) => void>();
 let mockMediaCancel = false;
 let mockSysRunning = false;
 let mockProfiles: string[] = ["Normal"];
-let mockExtras: ServerExtras = { tpCost: 1000, hereCost: 1000, homeCost: 500, blackMarketMultiplier: 2, blackMarketSlots: 6 };
+let mockExtras: ServerExtras = { tpCost: 1000, hereCost: 1000, homeCost: 500, blackMarketMultiplier: 2, blackMarketSlots: 6, blackMarketHours: 24 };
 const mockWorkshop: WorkshopItem[] = [
   ["2824688072", "Calamity Mod", 1_900_000, "The biggest content mod: new bosses, biomes, items and an endgame."],
   ["3459129920", "Infernum Mode", 420_000, "Reworks every boss into a harder, more cinematic fight. Needs Calamity."],

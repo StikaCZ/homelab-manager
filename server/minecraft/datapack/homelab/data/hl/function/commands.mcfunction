@@ -11,5 +11,5 @@ tellraw @s [{"text":"/ah","color":"aqua","click_event":{"action":"run_command","
 tellraw @s [{"text":"/trigger tpa","color":"aqua","click_event":{"action":"run_command","command":"/trigger tpa"}},{"text":"  teleport to a player (they accept, you pay)","color":"gray"}]
 tellraw @s [{"text":"/trigger tphere","color":"aqua","click_event":{"action":"run_command","command":"/trigger tphere"}},{"text":"  bring a player to you (they accept, you pay)","color":"gray"}]
 tellraw @s [{"text":"/trigger unlocks","color":"aqua","click_event":{"action":"run_command","command":"/trigger unlocks"}},{"text":"  what you have unlocked (unlocked = normal price in /shop)","color":"gray"}]
-tellraw @s [{"text":"/trigger blackmarket","color":"dark_purple","click_event":{"action":"run_command","command":"/trigger blackmarket"}},{"text":"  rare items at 2x price, new stock every day","color":"gray"}]
+tellraw @s [{"text":"/trigger blackmarket","color":"dark_purple","click_event":{"action":"run_command","command":"/trigger blackmarket"}},{"text":"  rare items at 2x price, new stock every 2 hours","color":"gray"}]
 tellraw @s [{"text":"/trigger home","color":"aqua","click_event":{"action":"run_command","command":"/trigger home"}},{"text":"  back to your bed or respawn anchor (world spawn if none)","color":"gray"}]

@@ -242,11 +242,15 @@ function ExtrasCard() {
       {row("Bring a player to you", "/trigger tphere", cfg.hereCost, 0, 20000, 100, cfg.hereCost ? `$${cfg.hereCost.toLocaleString()}` : "Free", (v) => setCfg({ ...cfg, hereCost: Math.round(v) }))}
       {row("Teleport home", "/trigger home: bed or respawn anchor", cfg.homeCost ?? 500, 0, 20000, 100, (cfg.homeCost ?? 500) ? `$${(cfg.homeCost ?? 500).toLocaleString()}` : "Free", (v) => setCfg({ ...cfg, homeCost: Math.round(v) }))}
       {row("Black Market prices", "times the normal price", cfg.blackMarketMultiplier, 1, 10, 0.25, `${cfg.blackMarketMultiplier}x`, (v) => setCfg({ ...cfg, blackMarketMultiplier: Math.min(20, Math.round(v * 100) / 100) }))}
-      {row("Black Market items a day", "new stock at midnight UTC", cfg.blackMarketSlots, 1, 30, 1, `${cfg.blackMarketSlots} items`, (v) => setCfg({ ...cfg, blackMarketSlots: Math.min(30, Math.round(v)) }))}
+      {row("Black Market items", "how many items in each stock", cfg.blackMarketSlots, 1, 30, 1, `${cfg.blackMarketSlots} items`, (v) => setCfg({ ...cfg, blackMarketSlots: Math.min(30, Math.round(v)) }))}
+      {row("Black Market new stock", "how often it refreshes", BM_HOURS.indexOf(cfg.blackMarketHours ?? 24), 0, BM_HOURS.length - 1, 1, (cfg.blackMarketHours ?? 24) === 24 ? "Every day" : `Every ${cfg.blackMarketHours}h`, (v) => setCfg({ ...cfg, blackMarketHours: BM_HOURS[Math.round(v)] ?? 24 }))}
       <p className="subtle small">Teleports are only paid when the other player accepts. Shop item prices are under Edit shop (Prices, Rarity, Price rules).</p>
     </section>
   );
 }
+
+/** Black Market restock choices: divide a day evenly so stock always changes at UTC midnight too. */
+const BM_HOURS = [1, 2, 3, 4, 6, 8, 12, 24];
 
 /** Playtime pay: money every few minutes for players who aren't standing AFK. */
 function PlaytimeCard() {

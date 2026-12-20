@@ -68,7 +68,7 @@ shop = json.load(open(SHOP))
 items, groups = shop["items"], shop["groups"]
 QTY = {1: 1, 2: 8, 3: 64}
 # Prices the owner sets in the app (Economy tab -> Teleports & Black Market).
-EXTRAS = {"tpCost": 1000, "hereCost": 1000, "homeCost": 500, "blackMarketMultiplier": 2.0, "blackMarketSlots": 6}
+EXTRAS = {"tpCost": 1000, "hereCost": 1000, "homeCost": 500, "blackMarketMultiplier": 2.0, "blackMarketSlots": 6, "blackMarketHours": 24}
 try:
     EXTRAS.update(json.load(open("/opt/homelab/extras.json")))
 except (OSError, ValueError):
@@ -153,14 +153,27 @@ def menu(name):
 
 
 # ---------------------------------------------------------------- black market
-# A few rare items each day, double price, for anyone (unlocked or not), limited stock
-# shared by the whole server. New stock every day (UTC midnight).
+# A few rare items, double price, for anyone (unlocked or not), limited stock shared by
+# the whole server. New stock every blackMarketHours hours (counted from UTC midnight).
 BM = "/opt/homelab/blackmarket.json"
 BM_SLOTS = max(1, min(30, int(EXTRAS["blackMarketSlots"])))
+BM_HOURS = int(EXTRAS["blackMarketHours"]) if int(EXTRAS["blackMarketHours"]) in (1, 2, 3, 4, 6, 8, 12, 24) else 24
+BM_PERIOD = BM_HOURS * 3600
+
+
+def bm_left():
+    """Seconds until the next new stock."""
+    return BM_PERIOD - int(time.time()) % BM_PERIOD
+
+
+def bm_when():
+    s = bm_left()
+    return "in %dh %dm" % (s // 3600, s % 3600 // 60) if s >= 3600 else "in %dm" % max(1, s // 60)
 
 
 def bm_stock():
-    today = time.strftime("%Y-%m-%d", time.gmtime())
+    start = int(time.time()) // BM_PERIOD * BM_PERIOD
+    today = time.strftime("%Y-%m-%d" if BM_HOURS == 24 else "%Y-%m-%d %H:00", time.gmtime(start))
     try:
         st = json.load(open(BM))
         if st.get("date") == today:
@@ -187,9 +200,8 @@ def bm_stock():
 
 def blackmarket(name):
     st, mult = bm_stock(), multiplier()
-    left = 86400 - int(time.time()) % 86400
     tell(name, [{"text": "\u2620 Black Market \u2620 ", "color": "dark_purple", "bold": True},
-                {"text": BM_X + " price, no unlock needed - new stock in %dh %dm" % (left // 3600, left % 3600 // 60), "color": "gray"}])
+                {"text": BM_X + " price, no unlock needed - new stock " + bm_when(), "color": "gray"}])
     for slot, x in enumerate(st["items"]):
         it = items[x["i"]] if x["i"] < len(items) and items[x["i"]]["id"] == x["id"] else None
         if not it:
@@ -213,7 +225,7 @@ def bm_buy(name, slot):
     if not it:
         return
     if x["left"] <= 0:
-        tell(name, {"text": "Sold out - new stock tomorrow.", "color": "red"})
+        tell(name, {"text": "Sold out - new stock " + bm_when() + ".", "color": "red"})
         return
     cost = int(price(it, multiplier()) * BM_MULT)
     bal = balance(name)
@@ -614,7 +626,7 @@ def check_purchases():
         cmd("title %s title %s" % (name, json.dumps({"text": "\U0001F512 " + it["name"] + " is locked", "color": "red", "bold": True})))
         cmd("execute at %s run playsound minecraft:block.note_block.bass player %s ~ ~ ~ 1 0.6" % (name, name))
         tell(name, [{"text": "\U0001F512 %s is locked for you - %s to unlock it, or check the " % (it["name"], g["how"]), "color": "red"},
-                    btn("Black Market", 1, "dark_purple", "Rare items at " + BM_X + " price, new stock every day"), {"text": " (" + BM_X + " price). ", "color": "red"},
+                    btn("Black Market", 1, "dark_purple", "Rare items at " + BM_X + " price, new stock " + ("every day" if BM_HOURS == 24 else "every %d hour%s" % (BM_HOURS, "s" if BM_HOURS > 1 else ""))), {"text": " (" + BM_X + " price). ", "color": "red"},
                     {"text": "Refunded %s." % money(refund) if refund else "", "color": "yellow"}])
         log("%s bought locked %dx %s: took back %d, refunded %d%s" % (name, count, it["id"], back, refund,
                                                                      (", advancements removed: " + ", ".join(gone)) if gone else ""))
