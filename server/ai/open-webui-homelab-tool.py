@@ -273,7 +273,11 @@ class Tools:
         """
         from datetime import datetime as D, timedelta, timezone
         game = (game or "minecraft").lower().strip()
-        days = max(0, int(days or 0))
+        words = {"today": 1, "day": 1, "24h": 1, "yesterday": 2, "week": 7, "this week": 7, "month": 30, "this month": 30, "all": 0, "all time": 0, "": 0}
+        try:
+            days = max(0, int(days or 0))
+        except (TypeError, ValueError):
+            days = words.get(str(days).strip().lower(), 7)
         now = D.now(timezone.utc).replace(tzinfo=None)
         start = now - timedelta(days=days) if days else None
         try:
