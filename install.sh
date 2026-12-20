@@ -3,6 +3,7 @@
 # Re-run it any time to install a newer version. Nothing here needs sudo.
 #   ~/Projects/homelab-manager-v2/install.sh            install / update
 #   ~/Projects/homelab-manager-v2/install.sh --remove   uninstall
+#   ~/Projects/homelab-manager-v2/install.sh --icons    only (re)install the launcher icon
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -16,12 +17,30 @@ if ! command -v npm >/dev/null && command -v fnm >/dev/null; then eval "$(fnm en
 command -v npm >/dev/null || { echo "npm wasn't found. Install Node.js (or open a terminal and run this script there)." >&2; exit 1; }
 
 BIN="$HOME/.local/bin/homelab-manager"
-ICON="$HOME/.local/share/icons/hicolor/512x512/apps/homelab-manager.png"
 DESKTOP="$HOME/.local/share/applications/homelab-manager.desktop"
+ICONS="$HOME/.local/share/icons/hicolor"
+# Every size, so the launcher, taskbar and Alt-Tab all find a sharp one.
+ICON_SIZES="32x32:32x32.png 128x128:128x128.png 256x256:128x128@2x.png 512x512:icon.png"
+
+install_icons() {
+  for s in $ICON_SIZES; do
+    install -Dm644 "src-tauri/icons/${s#*:}" "$ICONS/${s%%:*}/apps/homelab-manager.png"
+  done
+  install -Dm644 src-tauri/icons/icon.png "$HOME/.local/share/pixmaps/homelab-manager.png"   # fallback
+  gtk-update-icon-cache -q "$ICONS" 2>/dev/null || true
+  command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1 || true            # KDE re-reads icons
+}
 
 if [[ "${1:-}" == "--remove" ]]; then
-  rm -f "$BIN" "$ICON" "$DESKTOP"
+  rm -f "$BIN" "$DESKTOP" "$HOME/.local/share/pixmaps/homelab-manager.png"
+  for s in $ICON_SIZES; do rm -f "$ICONS/${s%%:*}/apps/homelab-manager.png"; done
   echo "Removed Homelab Manager from your launcher."
+  exit 0
+fi
+
+if [[ "${1:-}" == "--icons" ]]; then
+  install_icons
+  echo "Icons installed."
   exit 0
 fi
 
@@ -32,7 +51,7 @@ npx tauri build --no-bundle
 # Copy then rename, so it also works while the old version is running.
 install -Dm755 src-tauri/target/release/homelab-manager "$BIN.new"
 mv -f "$BIN.new" "$BIN"
-install -Dm644 src-tauri/icons/icon.png "$ICON"
+install_icons
 mkdir -p "$(dirname "$DESKTOP")"
 cat > "$DESKTOP" <<EOF
 [Desktop Entry]
