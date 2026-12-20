@@ -32,8 +32,8 @@ export const hasModsFor = (s: Service) => HAS_MODS.has(s.id) || s.image.includes
 /** Game servers with player monitoring. */
 export const HAS_PLAYERS = new Set(["minecraft", "terraria", "rust"]);
 /** Servers with a World/Settings tab: the player games, more games, and any itzg Minecraft server. */
-const HAS_SETTINGS = new Set(["minecraft", "terraria", "rust", "valheim", "palworld", "zomboid", "factorio"]);
-const hasSettingsFor = (s: Service) => HAS_SETTINGS.has(s.id) || s.image.includes("itzg/minecraft-server");
+const HAS_SETTINGS = new Set(["minecraft", "terraria", "tshock", "rust", "valheim", "palworld", "zomboid", "factorio"]);
+const hasSettingsFor = (s: Service) => HAS_SETTINGS.has(s.id) || s.image.includes("itzg/minecraft-server") || s.image.includes("ryshe/terraria");
 
 interface Props {
   service: Service;

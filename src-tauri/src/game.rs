@@ -126,6 +126,26 @@ fn fields_for(game: &str) -> Vec<Field> {
             select("journeypermission_biomespread_setfrozen", "Journey: stop biome spread", JOURNEY.to_vec(), "").group("Journey mode powers"),
             select("journeypermission_research", "Journey: research (duplicate items)", JOURNEY.to_vec(), "").group("Journey mode powers"),
         ],
+        "tshock" => vec![
+            text("ServerName", "Server name", "Shown to players instead of the world name. Leave empty to show the world name."),
+            text("ServerPassword", "Server password", "Leave empty for no password."),
+            num("MaxSlots", "Max players", 1, 255, ""),
+            select("PvPMode", "PvP", vec![("normal", "Players choose"), ("always", "Always on"), ("disabled", "Off")], ""),
+            boolean("EnableWhitelist", "Whitelist only", "Only players in whitelist.txt can join (add them with /whitelist in game)."),
+            boolean("RequireLogin", "Players must log in", "Everyone needs a TShock account (/register, then /login) before they can play."),
+            boolean("SpawnProtection", "Spawn protection", "Stops players (except admins) building near the spawn point.").group("Gameplay"),
+            num("SpawnProtectionRadius", "Spawn protection size (tiles)", 0, 500, "").group("Gameplay"),
+            num("DefaultMaximumSpawns", "Max enemies near each player", 0, 100, "Terraria's normal is 5.").group("Gameplay"),
+            num("DefaultSpawnRate", "Enemy spawn delay", 1, 10000, "Lower = enemies spawn faster. Terraria's normal is 600.").group("Gameplay"),
+            select("ForceTime", "Time of day", vec![("normal", "Normal day and night"), ("day", "Always day"), ("night", "Always night")], "").group("Gameplay"),
+            boolean("DisableBuild", "No building", "Nobody (except admins) can place or break blocks.").group("Gameplay"),
+            boolean("DisableHardmode", "No Hardmode", "Killing the Wall of Flesh won't start Hardmode.").group("Gameplay"),
+            boolean("HardcoreOnly", "Hardcore characters only", "").group("Gameplay"),
+            boolean("MediumcoreOnly", "Mediumcore characters only", "").group("Gameplay"),
+            boolean("ForceHalloween", "Always Halloween", "").group("Events"),
+            boolean("ForceXmas", "Always Christmas", "").group("Events"),
+            num("BackupInterval", "TShock's own backups every (minutes)", 0, 1440, "0 = off. The app's nightly backups happen as well.").group("Backups"),
+        ],
         "rust" => vec![
             text("RUST_SERVER_NAME", "Server name", "Shown in the Rust server browser."),
             text("RUST_SERVER_DESCRIPTION", "Description", ""),
@@ -338,6 +358,7 @@ async fn kind_of(id: &str) -> Result<&'static str, String> {
     Ok(match id {
         "minecraft" => "minecraft",
         "terraria" => "terraria",
+        "tshock" => "tshock",
         "rust" => "rust",
         "valheim" => "valheim",
         "palworld" => "palworld",
@@ -345,7 +366,11 @@ async fn kind_of(id: &str) -> Result<&'static str, String> {
         "factorio" => "factorio",
         _ => {
             let dir = crate::docker::stack_dir(id).await?;
-            let n = ssh::run(format!("grep -c 'itzg/minecraft-server' {}/compose.yaml; true", crate::docker::sh_q(&dir))).await?;
+            let q = crate::docker::sh_q(&dir);
+            if ssh::run(format!("grep -c 'ryshe/terraria' {q}/compose.yaml; true")).await?.trim() != "0" {
+                return Ok("tshock");
+            }
+            let n = ssh::run(format!("grep -c 'itzg/minecraft-server' {q}/compose.yaml; true")).await?;
             if n.trim() == "0" {
                 return Err(format!("No game settings for '{id}'."));
             }
@@ -499,6 +524,16 @@ pub async fn game_settings(id: String) -> Result<GameSettings, String> {
             values.insert("rust_decay".into(), arg_get(&args, "+decay.scale").unwrap_or_else(|| "1".into()));
             (values, worlds, vec!["rustsize"])
         }
+        "tshock" => {
+            let dir = crate::docker::stack_dir(&id).await?;
+            let st = ts_read(&dir).await?;
+            let worlds = st
+                .worlds
+                .iter()
+                .map(|(f, size, date)| World { id: f.clone(), name: f.trim_end_matches(".wld").into(), detail: format!("{size} · last saved {date}"), current: *f == st.current })
+                .collect();
+            (st.values, worlds, vec!["size", "difficulty"])
+        }
         "itzg" => {
             let dir = crate::docker::stack_dir(&id).await?;
             let props = ssh::run(format!("cat {}/data/server.properties 2>/dev/null; true", crate::docker::sh_q(&dir))).await?;
@@ -539,7 +574,7 @@ pub async fn game_settings(id: String) -> Result<GameSettings, String> {
         f.value = values.get(f.key).cloned().unwrap_or_default();
         normalise_select(f);
     }
-    let has_worlds = matches!(kind, "minecraft" | "terraria" | "rust");
+    let has_worlds = matches!(kind, "minecraft" | "terraria" | "tshock" | "rust");
     Ok(GameSettings {
         fields,
         worlds,
@@ -593,6 +628,11 @@ async fn game_settings_save_inner(id: String, values: HashMap<String, String>) -
     }
     if set.is_empty() {
         return Ok("Nothing to save.".into());
+    }
+    if kind == "tshock" {
+        let dir = crate::docker::stack_dir(&id).await?;
+        ts_save_settings(&dir, &fields, &set).await?;
+        return Ok("Saved. Restart the server to apply.".into());
     }
     let dir = if kind == "minecraft" || kind == "terraria" { String::new() } else { crate::docker::stack_dir(&id).await? };
     let q = crate::docker::sh_q(&dir);
@@ -700,6 +740,13 @@ async fn game_settings_save_inner(id: String, values: HashMap<String, String>) -
 /// Copies the file that says which world loads (server.properties, serverconfig.txt
 /// or compose.yaml) to <file>.before-world-change, so switching can be undone by hand.
 async fn settings_copy(id: &str) -> Result<String, String> {
+    if kind_of(id).await? == "tshock" {
+        let dir = crate::docker::stack_dir(id).await?;
+        crate::gamemods::in_folder(&dir, "cp -f /w/compose.yaml /w/compose.yaml.before-world-change; [ -f /w/worlds/serverconfig.txt ] && cp -f /w/worlds/serverconfig.txt /w/worlds/serverconfig.txt.before-world-change; true\n")
+            .await
+            .map_err(|e| format!("Couldn't copy the settings first, so nothing was changed: {e}"))?;
+        return Ok("(The previous settings are saved as compose.yaml.before-world-change.)".into());
+    }
     let file = match id {
         "minecraft" => MC_PROPS.to_string(),
         "terraria" => tm_conf(),
@@ -732,6 +779,17 @@ async fn game_world_load_inner(id: String, world: String) -> Result<String, Stri
     // Worlds are never deleted here (each is its own folder or save), so only the
     // settings file needs a copy first: seconds, instead of a full backup of every world.
     let backup = settings_copy(&id).await?;
+    if kind_of(&id).await? == "tshock" {
+        let name = check_world_name(w.id.trim_end_matches(".wld"))?;
+        let dir = crate::docker::stack_dir(&id).await?;
+        let conf = HashMap::from([("world".to_string(), format!("{TS_IN}/{name}.wld")), ("autocreate".to_string(), "2".to_string())]);
+        ts_switch_world(&id, &dir, conf, settings.running).await?;
+        return Ok(format!(
+            "Loaded {}.{} The other worlds are kept. {backup}",
+            w.name,
+            if settings.running { " The server is restarting with it." } else { " It loads when you start the server." }
+        ));
+    }
     let mut set = HashMap::new();
     match id.as_str() {
         "minecraft" => {
@@ -780,7 +838,26 @@ async fn game_world_new_inner(id: String, world: NewWorld) -> Result<String, Str
     // settings file needs a copy first: seconds, instead of a full backup of every world.
     let backup = settings_copy(&id).await?;
     let mut set = HashMap::new();
-    match id.as_str() {
+    let kind = kind_of(&id).await?;
+    match if kind == "tshock" { "tshock" } else { id.as_str() } {
+        "tshock" => {
+            if settings.worlds.iter().any(|w| w.id == format!("{name}.wld")) {
+                return Err(format!("A world called {name} already exists. Load it, or pick another name."));
+            }
+            set.insert("world".to_string(), format!("{TS_IN}/{name}.wld"));
+            set.insert("autocreate".to_string(), terraria_size(&world.size)?.into());
+            set.insert("worldname".to_string(), name.clone());
+            set.insert("difficulty".to_string(), terraria_difficulty(&world.difficulty)?.into());
+            if !seed.is_empty() {
+                set.insert("seed".to_string(), seed.clone());
+            }
+            let dir = crate::docker::stack_dir(&id).await?;
+            ts_switch_world(&id, &dir, set, settings.running).await?;
+            return Ok(format!(
+                "Set up the new world {name}. {}The old world is kept, so you can load it again any time. {backup}",
+                if settings.running { "The server is restarting and generating it (this can take a few minutes). " } else { "It's generated when you start the server. " }
+            ));
+        }
         "minecraft" => {
             if settings.worlds.iter().any(|w| w.id == name) {
                 return Err(format!("A world called {name} already exists. Load it, or pick another name."));
@@ -794,8 +871,8 @@ async fn game_world_new_inner(id: String, world: NewWorld) -> Result<String, Str
             if settings.worlds.iter().any(|w| w.id == format!("{name}.wld")) {
                 return Err(format!("A world called {name} already exists. Load it, or pick another name."));
             }
-            let size = match world.size.as_str() { "small" => "1", "medium" => "2", "large" => "3", _ => return Err("Pick a world size.".into()) };
-            let diff = match world.difficulty.as_str() { "classic" => "0", "expert" => "1", "master" => "2", "journey" => "3", _ => return Err("Pick a difficulty.".into()) };
+            let size = terraria_size(&world.size)?;
+            let diff = terraria_difficulty(&world.difficulty)?;
             set.insert("world".to_string(), format!("{tm_worlds}/{name}.wld"));
             set.insert("autocreate".to_string(), size.to_string());
             set.insert("worldname".to_string(), name.clone());
@@ -841,6 +918,12 @@ async fn game_world_delete_inner(id: String, world: String) -> Result<String, St
     if w.current {
         return Err(format!("{} is the world the server uses. Load another one first, then delete this one.", w.name));
     }
+    if kind_of(&id).await? == "tshock" {
+        let name = check_world_name(w.id.trim_end_matches(".wld"))?;
+        let dir = crate::docker::stack_dir(&id).await?;
+        crate::gamemods::in_folder(&dir, &format!("cd /w/worlds && rm -f -- '{name}.wld' '{name}.wld.bak' '{name}.wld.bak2' '{name}.wld.bad'\n")).await?;
+        return Ok(format!("Deleted {}. Older backups still have it until they're cleaned up.", w.name));
+    }
     let script = match id.as_str() {
         "minecraft" => {
             let name = check_world_name(&w.id)?;
@@ -861,6 +944,143 @@ async fn game_world_delete_inner(id: String, world: String) -> Result<String, St
     };
     ssh::run(script).await?;
     Ok(format!("Deleted {}. Older backups still have it until they're cleaned up.", w.name))
+}
+
+fn terraria_size(v: &str) -> Result<&'static str, String> {
+    match v { "small" => Ok("1"), "medium" => Ok("2"), "large" => Ok("3"), _ => Err("Pick a world size.".into()) }
+}
+
+fn terraria_difficulty(v: &str) -> Result<&'static str, String> {
+    match v { "classic" => Ok("0"), "expert" => Ok("1"), "master" => Ok("2"), "journey" => Ok("3"), _ => Err("Pick a difficulty.".into()) }
+}
+
+// ---------------------------------------------------------------- TShock
+// Vanilla Terraria with TShock (the ryshe/terraria image). Its files belong to root, so
+// they're read and written through a small container (gamemods::in_folder).
+// Settings: worlds/config.json ("Settings"). Worlds: worlds/*.wld. Which world loads (and
+// new-world options) live in worlds/serverconfig.txt, started with `-config`; servers
+// set up with `-world ... -autocreate` in compose.yaml are switched over on the first change.
+
+/// The worlds folder inside the container.
+const TS_IN: &str = "/root/.local/share/Terraria/Worlds";
+
+struct TsState {
+    values: HashMap<String, String>,
+    /// File name of the world that loads, like "world.wld".
+    current: String,
+    /// (file, size, date)
+    worlds: Vec<(String, String, String)>,
+    uses_config: bool,
+}
+
+async fn ts_read(dir: &str) -> Result<TsState, String> {
+    let out = crate::gamemods::in_folder(
+        dir,
+        "cat /w/worlds/config.json 2>/dev/null; echo @@1@@; cat /w/worlds/serverconfig.txt 2>/dev/null; echo @@2@@; grep -E '^\\s+command:' /w/compose.yaml; echo @@3@@; \
+         for f in /w/worlds/*.wld; do [ -f \"$f\" ] && printf '%s\\t%s\\t%s\\n' \"$(basename \"$f\")\" \"$(du -h \"$f\" | cut -f1)\" \"$(date -r \"$f\" +%Y-%m-%d)\"; done; true\n",
+    )
+    .await?;
+    let (json, rest) = out.split_once("@@1@@").unwrap_or(("", ""));
+    let (conf, rest) = rest.split_once("@@2@@").unwrap_or(("", ""));
+    let (command, list) = rest.split_once("@@3@@").unwrap_or(("", ""));
+    let v: serde_json::Value = serde_json::from_str(json.trim()).map_err(|_| "Start the TShock server once first: it makes its settings file on the first start.".to_string())?;
+    let obj = v.get("Settings").unwrap_or(&v).as_object().ok_or("TShock's settings file looks wrong.")?;
+    let values = obj
+        .iter()
+        .map(|(k, v)| (k.clone(), v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())))
+        .collect();
+    let uses_config = command.contains("-config");
+    let world_path = if uses_config {
+        parse_kv(conf, '=').remove("world").unwrap_or_default()
+    } else {
+        // command: ["-world", "/root/.../world.wld", "-autocreate", "2"]
+        command.split('"').skip_while(|p| *p != "-world").nth(2).unwrap_or("").to_string()
+    };
+    let current = world_path.rsplit('/').next().unwrap_or("").to_string();
+    let worlds = list
+        .lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split('\t').collect();
+            (f.len() == 3).then(|| (f[0].to_string(), f[1].to_string(), f[2].to_string()))
+        })
+        .collect();
+    Ok(TsState { values, current, worlds, uses_config })
+}
+
+async fn ts_save_settings(dir: &str, fields: &[Field], set: &HashMap<String, String>) -> Result<(), String> {
+    let text = crate::gamemods::read(dir, "worlds/config.json").await?;
+    let mut v: serde_json::Value = serde_json::from_str(&text).map_err(|_| "TShock's settings file couldn't be read.".to_string())?;
+    let obj = match v.get_mut("Settings") {
+        Some(s) => s,
+        None => &mut v,
+    }
+    .as_object_mut()
+    .ok_or("TShock's settings file looks wrong.")?;
+    for (k, val) in set {
+        let f = fields.iter().find(|f| f.key == k).ok_or("Unknown setting.")?;
+        obj.insert(
+            k.clone(),
+            match f.kind {
+                "number" => serde_json::json!(val.parse::<i64>().unwrap_or(0)),
+                "bool" => serde_json::json!(val == "true"),
+                _ => serde_json::json!(val),
+            },
+        );
+    }
+    if let Some(name) = set.get("ServerName") {
+        obj.insert("UseServerName".into(), serde_json::json!(!name.is_empty()));
+    }
+    let pretty = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?;
+    crate::gamemods::write(dir, "worlds/config.json", &(pretty + "\n")).await
+}
+
+/// Points the server at a world: writes worlds/serverconfig.txt (keeping its other lines),
+/// switches compose.yaml to `-config` if needed, then restarts (or recreates) it.
+async fn ts_switch_world(id: &str, dir: &str, set: HashMap<String, String>, running: bool) -> Result<(), String> {
+    let st = ts_read(dir).await?;
+    let old = crate::gamemods::read(dir, "worlds/serverconfig.txt").await?;
+    let mut lines: Vec<String> = old
+        .lines()
+        .filter(|l| {
+            let k = l.split_once('=').map(|(k, _)| k.trim()).unwrap_or("");
+            !["world", "autocreate", "worldname", "difficulty", "seed"].contains(&k)
+        })
+        .map(str::to_string)
+        .collect();
+    if lines.is_empty() {
+        lines.push("# Made by Homelab Manager: which world TShock loads. Other server settings are in config.json.".into());
+    }
+    let mut keys: Vec<&String> = set.keys().collect();
+    keys.sort();
+    for k in keys {
+        lines.push(format!("{k}={}", set[k]));
+    }
+    crate::gamemods::write(dir, "worlds/serverconfig.txt", &(lines.join("\n") + "\n")).await?;
+    let q = crate::docker::sh_q(dir);
+    if !st.uses_config {
+        let compose = ssh::run(format!("cat {q}/compose.yaml")).await?;
+        let mut changed = false;
+        let new: Vec<String> = compose
+            .lines()
+            .map(|l| {
+                if !changed && l.trim_start().starts_with("command:") {
+                    changed = true;
+                    let ind = &l[..l.len() - l.trim_start().len()];
+                    format!("{ind}command: [\"-config\", \"{TS_IN}/serverconfig.txt\"]")
+                } else {
+                    l.to_string()
+                }
+            })
+            .collect();
+        if !changed {
+            return Err("Couldn't find the start command in TShock's compose.yaml.".into());
+        }
+        ssh::run_with_input(format!("cat > {q}/compose.yaml.tmp && mv -f {q}/compose.yaml.tmp {q}/compose.yaml"), (new.join("\n") + "\n").into_bytes()).await?;
+        // The start command is read when the container is made: recreate it (stopped if it was).
+        ssh::run(format!("cd {q} && docker compose up -d{} >/dev/null 2>&1", if running { "" } else { " --no-start" })).await?;
+        return Ok(());
+    }
+    apply(id, running).await
 }
 
 fn rust_size(v: &str) -> Result<String, String> {
