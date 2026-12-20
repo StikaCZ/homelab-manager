@@ -176,8 +176,8 @@ export function GameSettingsView({ service, onRestart, restarting }: Props) {
       >
         {!isRust && (
           <label>
-            <span>Name</span>
-            <input className="search" required placeholder="e.g. season2" value={nw.name} pattern="[A-Za-z0-9_\-]{1,32}" title="Letters, numbers, - and _" onChange={(e) => setNw({ ...nw, name: e.target.value })} />
+            <span>Name <span className="subtle small">(optional)</span></span>
+            <input className="search" placeholder="leave empty to pick one for you" value={nw.name} pattern="[A-Za-z0-9_\-]{0,32}" title="Letters, numbers, - and _" onChange={(e) => setNw({ ...nw, name: e.target.value })} />
           </label>
         )}
         <label>

@@ -832,7 +832,7 @@ pub async fn game_world_new(id: String, world: NewWorld) -> Result<String, Strin
 
 async fn game_world_new_inner(id: String, world: NewWorld) -> Result<String, String> {
     let settings = game_settings(id.clone()).await?;
-    let name = check_world_name(world.name.trim())?.to_string();
+    let name = if world.name.trim().is_empty() { free_world_name(&settings.worlds) } else { check_world_name(world.name.trim())?.to_string() };
     let seed = clean_text(&world.seed, 40);
     // Worlds are never deleted here (each is its own folder or save), so only the
     // settings file needs a copy first: seconds, instead of a full backup of every world.
@@ -944,6 +944,12 @@ async fn game_world_delete_inner(id: String, world: String) -> Result<String, St
     };
     ssh::run(script).await?;
     Ok(format!("Deleted {}. Older backups still have it until they're cleaned up.", w.name))
+}
+
+/// "world2", "world3"… the first that isn't taken (for "New world" with no name).
+fn free_world_name(worlds: &[World]) -> String {
+    let taken = |n: &str| worlds.iter().any(|w| w.id.trim_end_matches(".wld").eq_ignore_ascii_case(n));
+    (2..).map(|i| format!("world{i}")).find(|n| !taken(n)).unwrap_or_else(|| "world2".into())
 }
 
 fn terraria_size(v: &str) -> Result<&'static str, String> {
@@ -1096,6 +1102,13 @@ fn rust_seed(v: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn free_names() {
+        let w = |id: &str| World { id: id.into(), name: String::new(), detail: String::new(), current: false };
+        assert_eq!(free_world_name(&[]), "world2");
+        assert_eq!(free_world_name(&[w("world.wld"), w("world2.wld"), w("World3")]), "world4");
+    }
 
     #[test]
     fn env_and_args() {
