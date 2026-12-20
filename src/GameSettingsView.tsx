@@ -24,7 +24,7 @@ export function GameSettingsView({ service, onRestart, restarting }: Props) {
   const [needsRestart, setNeedsRestart] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
-  const [nw, setNw] = useState({ name: "", seed: randomSeed(), size: game === "rust" ? "2000" : "medium", difficulty: "expert" });
+  const [nw, setNw] = useState({ name: "", seed: randomSeed(), size: game === "rust" ? "2000" : "medium", difficulty: "expert", evil: "random" });
 
   async function load() {
     try {
@@ -177,7 +177,7 @@ export function GameSettingsView({ service, onRestart, restarting }: Props) {
         {!isRust && (
           <label>
             <span>Name <span className="subtle small">(optional)</span></span>
-            <input className="search" placeholder="leave empty to pick one for you" value={nw.name} pattern="[A-Za-z0-9_\-]{0,32}" title="Letters, numbers, - and _" onChange={(e) => setNw({ ...nw, name: e.target.value })} />
+            <input className="search" placeholder="leave empty to pick one for you" value={nw.name} maxLength={40} onChange={(e) => setNw({ ...nw, name: e.target.value })} />
           </label>
         )}
         <label>
@@ -209,6 +209,19 @@ export function GameSettingsView({ service, onRestart, restarting }: Props) {
               <option value="classic">Classic</option><option value="expert">Expert</option><option value="master">Master</option><option value="journey">Journey</option>
             </select>
           </label>
+        )}
+        {data.newWorldOptions.includes("evil") && (
+          <label>
+            <span>World evil</span>
+            <select className="select" value={nw.evil} onChange={(e) => setNw({ ...nw, evil: e.target.value })}>
+              <option value="random">Random</option><option value="corruption">Corruption</option><option value="crimson">Crimson</option>
+            </select>
+          </label>
+        )}
+        {data.newWorldOptions.includes("evil") && nw.evil !== "random" && (
+          <p className="subtle small" style={{ gridColumn: "1 / -1", margin: 0 }}>
+            Picking the evil takes longer: the server makes the world itself{game === "terraria" ? " after loading every mod (about 5–10 minutes)" : " (a minute or two)"}. Keep this page open.
+          </p>
         )}
         {data.newWorldOptions.includes("rustsize") && (
           <label>

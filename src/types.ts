@@ -286,7 +286,7 @@ export interface GameWorld {
 export interface GameSettings {
   fields: GameField[];
   worlds: GameWorld[];
-  newWorldOptions: ("size" | "difficulty" | "rustsize")[];
+  newWorldOptions: ("size" | "difficulty" | "evil" | "rustsize")[];
   running: boolean;
   /** Worlds can be listed, loaded and made here (default: yes). */
   hasWorlds?: boolean;
@@ -318,6 +318,8 @@ export interface NewWorld {
   seed: string;
   size: string;
   difficulty: string;
+  /** Terraria: "random", "corruption" or "crimson". */
+  evil?: string;
 }
 
 export interface CatalogInput {

@@ -88,6 +88,9 @@ pub struct NewWorld {
     size: String,
     #[serde(default)]
     difficulty: String,
+    /// Terraria: "random" (or empty), "corruption" or "crimson".
+    #[serde(default)]
+    evil: String,
 }
 
 // ---------------------------------------------------------------- field definitions
@@ -503,7 +506,7 @@ pub async fn game_settings(id: String) -> Result<GameSettings, String> {
                     })
                 })
                 .collect();
-            (values, worlds, vec!["size", "difficulty"])
+            (values, worlds, vec!["size", "difficulty", "evil"])
         }
         "rust" => {
             let out = ssh::run(format!(
@@ -532,7 +535,7 @@ pub async fn game_settings(id: String) -> Result<GameSettings, String> {
                 .iter()
                 .map(|(f, size, date)| World { id: f.clone(), name: f.trim_end_matches(".wld").into(), detail: format!("{size} · last saved {date}"), current: *f == st.current })
                 .collect();
-            (st.values, worlds, vec!["size", "difficulty"])
+            (st.values, worlds, vec!["size", "difficulty", "evil"])
         }
         "itzg" => {
             let dir = crate::docker::stack_dir(&id).await?;
@@ -832,13 +835,27 @@ pub async fn game_world_new(id: String, world: NewWorld) -> Result<String, Strin
 
 async fn game_world_new_inner(id: String, world: NewWorld) -> Result<String, String> {
     let settings = game_settings(id.clone()).await?;
-    let name = if world.name.trim().is_empty() { free_world_name(&settings.worlds) } else { check_world_name(world.name.trim())?.to_string() };
+    // Any name is fine: the file/folder gets a safe version ("Gnu Server-1" -> "Gnu_Server-1"),
+    // and Terraria still shows the name as typed.
+    let shown = clean_text(&world.name, 40);
+    let name = match safe_world_name(&shown) {
+        n if n.is_empty() => free_world_name(&settings.worlds),
+        n => n,
+    };
+    let shown = if shown.is_empty() { name.clone() } else { shown };
     let seed = clean_text(&world.seed, 40);
+    let kind = kind_of(&id).await?;
+    if matches!(kind, "terraria" | "tshock") && matches!(world.evil.as_str(), "corruption" | "crimson") {
+        if settings.worlds.iter().any(|w| w.id.eq_ignore_ascii_case(&format!("{name}.wld"))) {
+            return Err(format!("A world called {name} already exists. Load it, or pick another name."));
+        }
+        let backup = settings_copy(&id).await?;
+        return terraria_generate(&id, kind, &shown, &world, &seed, settings.running, &backup).await;
+    }
     // Worlds are never deleted here (each is its own folder or save), so only the
     // settings file needs a copy first: seconds, instead of a full backup of every world.
     let backup = settings_copy(&id).await?;
     let mut set = HashMap::new();
-    let kind = kind_of(&id).await?;
     match if kind == "tshock" { "tshock" } else { id.as_str() } {
         "tshock" => {
             if settings.worlds.iter().any(|w| w.id == format!("{name}.wld")) {
@@ -846,7 +863,7 @@ async fn game_world_new_inner(id: String, world: NewWorld) -> Result<String, Str
             }
             set.insert("world".to_string(), format!("{TS_IN}/{name}.wld"));
             set.insert("autocreate".to_string(), terraria_size(&world.size)?.into());
-            set.insert("worldname".to_string(), name.clone());
+            set.insert("worldname".to_string(), shown.clone());
             set.insert("difficulty".to_string(), terraria_difficulty(&world.difficulty)?.into());
             if !seed.is_empty() {
                 set.insert("seed".to_string(), seed.clone());
@@ -875,7 +892,7 @@ async fn game_world_new_inner(id: String, world: NewWorld) -> Result<String, Str
             let diff = terraria_difficulty(&world.difficulty)?;
             set.insert("world".to_string(), format!("{tm_worlds}/{name}.wld"));
             set.insert("autocreate".to_string(), size.to_string());
-            set.insert("worldname".to_string(), name.clone());
+            set.insert("worldname".to_string(), shown.clone());
             set.insert("difficulty".to_string(), diff.to_string());
             if seed.is_empty() {
                 edit_file(&tm_conf(), "props", &set, &["seed"]).await?;
@@ -946,10 +963,97 @@ async fn game_world_delete_inner(id: String, world: String) -> Result<String, St
     Ok(format!("Deleted {}. Older backups still have it until they're cleaned up.", w.name))
 }
 
+/// A world's file/folder name from what was typed: spaces become _, other odd characters go.
+fn safe_world_name(typed: &str) -> String {
+    let s: String = typed
+        .trim()
+        .chars()
+        .filter_map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { Some(c) } else if c.is_whitespace() { Some('_') } else { None })
+        .take(32)
+        .collect();
+    s.trim_matches(|c| c == '-' || c == '_').to_string()
+}
+
 /// "world2", "world3"… the first that isn't taken (for "New world" with no name).
 fn free_world_name(worlds: &[World]) -> String {
     let taken = |n: &str| worlds.iter().any(|w| w.id.trim_end_matches(".wld").eq_ignore_ascii_case(n));
     (2..).map(|i| format!("world{i}")).find(|n| !taken(n)).unwrap_or_else(|| "world2".into())
+}
+
+const WORLDGEN_PY: &str = include_str!("worldgen.py");
+
+/// Makes a Terraria world with a chosen evil by answering the server's new-world questions
+/// in a temporary copy of the server (config files can't choose the evil), then loads it.
+async fn terraria_generate(id: &str, kind: &str, shown: &str, world: &NewWorld, seed: &str, running: bool, backup: &str) -> Result<String, String> {
+    let size = terraria_size(&world.size)?;
+    let diff = (terraria_difficulty(&world.difficulty)?.parse::<u8>().unwrap_or(0) + 1).to_string(); // the menu counts from 1
+    let evil = if world.evil == "corruption" { "2" } else { "3" };
+    let gen = format!("hm-worldgen-{id}");
+    ssh::run(format!("docker rm -f {gen} >/dev/null 2>&1; true")).await?;
+    let v = |s: &str| s.to_string();
+    let (cmd, host_dir): (Vec<String>, String) = if kind == "tshock" {
+        let dir = crate::docker::stack_dir(id).await?;
+        let image = ssh::run(format!("docker inspect -f '{{{{.Config.Image}}}}' {id}")).await?.trim().to_string();
+        // Its own throwaway settings (-configpath inside the container), so the real config and accounts aren't touched.
+        (
+            vec![v("docker"), v("run"), v("--rm"), v("-i"), v("--name"), gen.clone(), v("-m"), v("2g"), v("-v"), format!("{dir}/worlds:{TS_IN}"), v("--entrypoint"), v("/tshock/TShock.Server"), image, v("-configpath"), v("/tmp/hm-worldgen")],
+            format!("{dir}/worlds"),
+        )
+    } else {
+        // tModLoader loads every mod first (a few minutes), so mod worlds are generated properly.
+        // Two copies won't fit in memory, so the real server is stopped while this runs.
+        if running {
+            ssh::run(format!("docker stop -t 90 {id} >/dev/null 2>&1; true")).await?;
+        }
+        let home = crate::settings::load().server_home;
+        let tm = format!("{home}/tModLoaderServer");
+        (
+            vec![
+                v("docker"), v("run"), v("--rm"), v("-i"), v("--name"), gen.clone(), v("--user"), v("1000:1000"), v("-e"), format!("HOME={home}"), v("-v"), format!("{tm}:{tm}"), v("-w"), format!("{tm}/server"),
+                v("--entrypoint"), v("bash"), v("mcr.microsoft.com/dotnet/runtime-deps:8.0"), v("-c"),
+                format!("./start-tModLoaderServer.sh -nosteam -tmlsavedirectory {tm} -steamworkshopfolder {tm}/steamapps/workshop"),
+            ],
+            tm_worlds(),
+        )
+    };
+    let req = serde_json::json!({
+        "cmd": cmd, "name": gen, "dir": host_dir, "timeout": 1500,
+        "answers": [["Choose World:", "n"], ["Choose size:", size], ["Choose difficulty:", diff], ["Choose world evil:", evil], ["(?i)world name", shown], ["(?i)seed", seed],
+            // Terraria 1.4.5+: a menu of special world types; Enter keeps "Normal".
+            ["Skyblock\\s*\\n", "", true]],
+    });
+    let script = crate::gamemods::base64(WORLDGEN_PY.as_bytes());
+    let made = ssh::run_with_input(format!("python3 -c \"$(echo {script} | base64 -d)\""), req.to_string().into_bytes()).await;
+    let file = match made {
+        Ok(out) => out.lines().last().unwrap_or("").trim().to_string(),
+        Err(e) => {
+            if kind == "terraria" && running {
+                let _ = ssh::run(format!("docker start {id} >/dev/null 2>&1")).await;
+            }
+            return Err(format!("Couldn't make the world: {e}"));
+        }
+    };
+    // Terraria names the file after the world (spaces become _): only refuse anything path-like.
+    if !file.ends_with(".wld") || file.contains('/') || file.chars().any(|c| c.is_control() || c == '"' || c == '\'') {
+        return Err(format!("The world was made, but its file name looks odd ({file}). Load it from the list instead."));
+    }
+    let stem = file.trim_end_matches(".wld").to_string();
+    if kind == "tshock" {
+        let dir = crate::docker::stack_dir(id).await?;
+        let conf = HashMap::from([("world".to_string(), format!("{TS_IN}/{stem}.wld")), ("autocreate".to_string(), "2".to_string())]);
+        ts_switch_world(id, &dir, conf, running).await?;
+    } else {
+        let set = HashMap::from([("world".to_string(), format!("{}/{stem}.wld", tm_worlds()))]);
+        edit_file(&tm_conf(), "props", &set, &["autocreate", "worldname", "seed", "difficulty"]).await?;
+        if running {
+            ssh::run(format!("docker start {id} >/dev/null 2>&1")).await?;
+        }
+    }
+    Ok(format!(
+        "Made the new world {shown} with the {}. {}The old world is kept, so you can load it again any time. {backup}",
+        if world.evil == "corruption" { "Corruption" } else { "Crimson" },
+        if running { "The server is starting with it. " } else { "It loads when you start the server. " }
+    ))
 }
 
 fn terraria_size(v: &str) -> Result<&'static str, String> {
@@ -1107,6 +1211,9 @@ mod tests {
     fn free_names() {
         let w = |id: &str| World { id: id.into(), name: String::new(), detail: String::new(), current: false };
         assert_eq!(free_world_name(&[]), "world2");
+        assert_eq!(safe_world_name("Gnu Server-1"), "Gnu_Server-1");
+        assert_eq!(safe_world_name("  ★ Sam's world! "), "Sams_world");
+        assert_eq!(safe_world_name("!!!"), "");
         assert_eq!(free_world_name(&[w("world.wld"), w("world2.wld"), w("World3")]), "world4");
     }
 
