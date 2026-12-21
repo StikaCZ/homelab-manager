@@ -282,7 +282,10 @@ def start(c=None):
             time.sleep(1)
         wid = windows().get(title)
         if wid:
-            X().raise_window(wid, above=True)
+            # Bring it forward, but don't pin it on top: while it runs the macro
+            # parks its window in a corner, and a window over the game breaks
+            # its screen reading (hive claim, menus).
+            X().raise_window(wid)
     if started and c["autoMacro"]:
         # Give the macro's page time to load, then press its Start hotkey.
         if c["activeMacro"] == REV:
