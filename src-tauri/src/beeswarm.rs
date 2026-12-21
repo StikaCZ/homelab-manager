@@ -43,13 +43,18 @@ echo ok"#
     Ok(())
 }
 
+/// bss-ctl reads a JSON object on stdin; "no arguments" is `{}`, never `null`.
+fn stdin_json(args: &Value) -> String {
+    if args.is_null() { "{}".into() } else { args.to_string() }
+}
+
 /// Run one bss-ctl command with `args` as JSON on stdin; returns its JSON reply.
 async fn ctl(cmd: &str, args: Value) -> Result<Value, String> {
     if !COMMANDS.contains(&cmd) {
         return Err(format!("Unknown Bee Swarm command '{cmd}'."));
     }
     deploy().await?;
-    let out = ssh::run_with_input(format!(r#""$HOME/.local/bin/bss-ctl" {cmd}"#), args.to_string().into_bytes()).await?;
+    let out = ssh::run_with_input(format!(r#""$HOME/.local/bin/bss-ctl" {cmd}"#), stdin_json(&args).into_bytes()).await?;
     serde_json::from_str(out.trim().lines().last().unwrap_or("{}")).map_err(|_| format!("The server's answer didn't make sense: {}", out.trim()))
 }
 
@@ -164,6 +169,33 @@ mod tests {
     fn script_knows_every_command() {
         for c in COMMANDS {
             assert!(SCRIPT.contains(&format!("\"{c}\":")), "bss_ctl.py has no '{c}' command");
+        }
+    }
+
+    #[test]
+    fn no_arguments_are_sent_as_an_empty_object() {
+        assert_eq!(stdin_json(&Value::Null), "{}");
+        assert_eq!(stdin_json(&serde_json::json!({ "lines": 5 })), r#"{"lines":5}"#);
+    }
+
+    /// The real script, fed exactly what the app sends for a no-argument command.
+    #[test]
+    fn script_accepts_what_the_app_sends() {
+        use std::io::Write;
+        // The script without its command dispatch, then just args().
+        let lib = SCRIPT.replace(r#"if __name__ == "__main__":"#, "if False:");
+        assert_ne!(lib, SCRIPT, "bss_ctl.py's main guard changed; update this test");
+        for input in ["{}", "null", ""] {
+            let mut child = std::process::Command::new("python3")
+                .args(["-I", "-c", &format!("{lib}\nprint(json.dumps(args()))")])
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .expect("python3");
+            child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+            let out = child.wait_with_output().unwrap();
+            assert!(out.status.success(), "args() rejected {input:?}");
+            assert_eq!(String::from_utf8_lossy(&out.stdout).trim().lines().last(), Some("{}"), "input {input:?}");
         }
     }
 

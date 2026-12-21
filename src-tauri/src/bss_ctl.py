@@ -88,6 +88,8 @@ def args():
         a = json.loads(data) if data.strip() else {}
     except ValueError:
         raise Fail("The settings sent weren't valid.")
+    if a is None:  # commands without arguments
+        a = {}
     if not isinstance(a, dict):
         raise Fail("The settings sent weren't valid.")
     return a
