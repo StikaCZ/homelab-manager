@@ -5,6 +5,7 @@ mod adopt;
 mod alerts;
 mod appupdate;
 mod autoupdate;
+mod beeswarm;
 mod border;
 mod catalog;
 mod chunky;
@@ -139,6 +140,10 @@ pub fn run() {
             jellyfin::jf_dashboard,
             jellyfin::jf_set_key,
             jellyfin::jf_apply,
+            beeswarm::bss_status,
+            beeswarm::bss_action,
+            beeswarm::bss_screenshot,
+            beeswarm::bss_logs,
             versions::versions_info,
             versions::versions_switch,
             alerts::alerts_status,

@@ -816,6 +816,20 @@ code { background: var(--bg); border: 1px solid var(--border); color: var(--text
 .jf-strip.compact { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
 .jf-strip.compact > svg { color: var(--muted); }
 .jf-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+
+/* Bee Swarm strip (Servers page) */
+.bss-strip .jf-head > svg { color: var(--warn); }
+.bss-strip .jf-head .push-right { flex: 1; }
+.bss-state { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.bss-state .dot { background: var(--muted); }
+.bss-state.on { color: var(--text); }
+.bss-state.on .dot { background: var(--play); box-shadow: 0 0 6px var(--play); }
+.bss-state.idle .dot { background: var(--warn); }
+.bss-strip .btn.active { border-color: var(--accent); color: var(--accent); }
+.bss-last { margin: 0 0 8px; font-family: ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bss-error { color: var(--danger); margin: 0 0 8px; }
+.bss-screen { display: block; width: 100%; max-width: 820px; border-radius: 8px; border: 1px solid var(--border); margin: 4px 0 6px; }
+.bss-log { max-height: 260px; overflow: auto; margin: 6px 0 0; padding: 10px; border-radius: 8px; background: var(--panel-2); font-size: 12px; white-space: pre-wrap; }
 .jf-watching { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .jf-watching li { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .jf-watching li > svg { color: var(--play); }

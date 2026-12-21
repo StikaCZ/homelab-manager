@@ -38,7 +38,7 @@ export interface CardPrefs {
   groups: Record<string, string>;
 }
 
-export type SectionKey = "stats" | "health" | "jellyfin" | "servers";
+export type SectionKey = "stats" | "health" | "jellyfin" | "beeswarm" | "servers";
 export interface DashboardPrefs {
   /** All sections, in order, with whether they're shown. */
   sections: { key: SectionKey; on: boolean }[];
@@ -54,13 +54,14 @@ export const SECTION_NAMES: Record<SectionKey, string> = {
   stats: "Server load (CPU, memory, disk)",
   health: "Health warnings",
   jellyfin: "Jellyfin (recently added, watching now)",
+  beeswarm: "Bee Swarm macro (Roblox on the server)",
   servers: "Server cards",
 };
 
 export const DEFAULT_UI: UiPrefs = {
   look: { background: "none", wallpaper: "", live: "stars", matchColor: false, textSize: "normal", font: "default", corners: "normal", compact: false, motion: true, cursor: false },
   cards: { order: [], hidden: [], names: {}, icons: {}, groups: {} },
-  dashboard: { sections: (["stats", "health", "jellyfin", "servers"] as SectionKey[]).map((key) => ({ key, on: true })) },
+  dashboard: { sections: (["stats", "health", "jellyfin", "beeswarm", "servers"] as SectionKey[]).map((key) => ({ key, on: true })) },
 };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -81,7 +82,13 @@ export function readUi(saved: unknown): UiPrefs {
     const key = x.key as SectionKey;
     if (key in SECTION_NAMES && !sections.some((y) => y.key === key)) sections.push({ key, on: x.on !== false });
   }
-  for (const d of DEFAULT_UI.dashboard.sections) if (!sections.some((y) => y.key === d.key)) sections.push({ ...d });
+  // Sections added in a newer version go just above the server cards, not below them.
+  for (const d of DEFAULT_UI.dashboard.sections) {
+    if (sections.some((y) => y.key === d.key)) continue;
+    const at = d.key === "servers" ? -1 : sections.findIndex((y) => y.key === "servers");
+    if (at < 0) sections.push({ ...d });
+    else sections.splice(at, 0, { ...d });
+  }
   return {
     look: {
       // "image" was the old name for a picture from a web link.

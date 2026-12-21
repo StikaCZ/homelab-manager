@@ -21,6 +21,7 @@ import { WeeklySummaryCard } from "./WeeklySummaryCard";
 import { AutoUpdateCard } from "./AutoUpdateCard";
 import { JoinNotifyCard } from "./JoinNotifyCard";
 import { JellyfinStrip } from "./JellyfinStrip";
+import { BeeSwarmStrip } from "./BeeSwarmStrip";
 import { BrandMark, applyColor, applyTheme, colorHex } from "./brand";
 import { CustomiseDialog } from "./CustomiseDialog";
 import { GameUpdatesCard } from "./GameUpdatesCard";
@@ -587,6 +588,7 @@ export default function App() {
                 return !disconnected && services?.some((s) => s.id === "jellyfin") && (
                   <JellyfinStrip key="jellyfin" tick={updatedAt?.getTime() ?? 0} onAdd={() => openPanel("jellyfin", "media")} onConnect={() => openPanel("jellyfin", "customise")} />
                 );
+              if (sec.key === "beeswarm") return !disconnected && <BeeSwarmStrip key="beeswarm" tick={updatedAt?.getTime() ?? 0} />;
               return <Fragment key="servers">{renderServerCards()}</Fragment>;
             })}
             {!ui.dashboard.sections.some((sec) => sec.key === "servers" && sec.on) && (

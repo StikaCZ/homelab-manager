@@ -1,6 +1,6 @@
 import type { UiPrefs } from "./ui";
 import { downloadBlob } from "./modpack";
-import type { OldMods, Action, AlertChecks, AlertsStatus, AppKey, BlockedIp, StatusConfig, StatusInfo, AppSettings, SetupCheck, JellyfinStatus, PlayerHistory, Backup, CatalogTemplate, DiskReport, Schedule, ServerProbe, LastCopy, OffsiteStatus, GameSettings, NewWorld, ConnectionInfo, McInfo, McMod, NightlyStatus, PlayersSnapshot, RustPlugin, Service, Stats, TmodMod, VersionInfo, WorkshopItem, AppUpdateInfo, HealthIssue, PublicStatus, MediaItem, MediaProgress, JfDashboard, JoinNotify, JoinNotifyStatus, SummaryConfig, SummaryStatus, AutoUpdateConfig, AutoUpdateStatus, SecurityReport, AdoptCandidate, WebUpdateInfo, RouterStatus, GameMap, GameWatch, GameWatchStatus, ChunkyStatus, ChunkyStart, DhStart, CrashCheck, McMemory, McLag, RestartStatus, DrivesReport, LogSource, ServiceHealth, GameMods, GameModHit, GameRules, LiveMap, WorldBorder, Economy, PlaytimePay, PlaytimeStatus, ShopData, ShopRules, PriceChange, PricePreview, Rarity, ServerExtras, SystemUpdates, SalesStat, ItemInfo, HistoryEntry, PriceProfile, RareInfo, ConfigFile, EconomyMod } from "./types";
+import type { OldMods, Action, AlertChecks, AlertsStatus, AppKey, BlockedIp, StatusConfig, StatusInfo, AppSettings, SetupCheck, JellyfinStatus, BssStatus, PlayerHistory, Backup, CatalogTemplate, DiskReport, Schedule, ServerProbe, LastCopy, OffsiteStatus, GameSettings, NewWorld, ConnectionInfo, McInfo, McMod, NightlyStatus, PlayersSnapshot, RustPlugin, Service, Stats, TmodMod, VersionInfo, WorkshopItem, AppUpdateInfo, HealthIssue, PublicStatus, MediaItem, MediaProgress, JfDashboard, JoinNotify, JoinNotifyStatus, SummaryConfig, SummaryStatus, AutoUpdateConfig, AutoUpdateStatus, SecurityReport, AdoptCandidate, WebUpdateInfo, RouterStatus, GameMap, GameWatch, GameWatchStatus, ChunkyStatus, ChunkyStart, DhStart, CrashCheck, McMemory, McLag, RestartStatus, DrivesReport, LogSource, ServiceHealth, GameMods, GameModHit, GameRules, LiveMap, WorldBorder, Economy, PlaytimePay, PlaytimeStatus, ShopData, ShopRules, PriceChange, PricePreview, Rarity, ServerExtras, SystemUpdates, SalesStat, ItemInfo, HistoryEntry, PriceProfile, RareInfo, ConfigFile, EconomyMod } from "./types";
 
 /** True inside the Tauri window; false in a plain browser (design preview). */
 export const inTauri = "__TAURI_INTERNALS__" in window;
@@ -135,6 +135,10 @@ export interface Api {
   ipbanAdd(ip: string, note: string): Promise<string>;
   ipbanRemove(ip: string): Promise<string>;
   jfStatus(): Promise<JellyfinStatus>;
+  bssStatus(): Promise<BssStatus>;
+  bssAction(action: "start" | "stop" | "restart"): Promise<void>;
+  bssScreenshot(): Promise<string | null>;
+  bssLogs(lines: number): Promise<string>;
   jfSetKey(key: string): Promise<void>;
   jfApply(action: string, opts: { css?: string; plugins?: string[]; libraries?: { name: string; kind: string; path: string }[]; language?: string }): Promise<string>;
   playersTrackingEnable(): Promise<void>;
@@ -384,6 +388,10 @@ const real: Api = {
   ipbanAdd: (ip, note) => invoke("ipban_add", { ip, note }),
   ipbanRemove: (ip) => invoke("ipban_remove", { ip }),
   jfStatus: () => invoke("jf_status"),
+  bssStatus: () => invoke("bss_status"),
+  bssAction: (action) => invoke("bss_action", { action }),
+  bssScreenshot: () => invoke("bss_screenshot"),
+  bssLogs: (lines) => invoke("bss_logs", { lines }),
   jfSetKey: (key) => invoke("jf_set_key", { key }),
   jfApply: (action, opts) => invoke("jf_apply", { action, ...opts }),
   playersTrackingEnable: () => invoke("players_tracking_enable"),
@@ -532,6 +540,7 @@ const mockVer: Record<string, string> = {};
 let mockTracking = false;
 const mockStatus: StatusInfo = { enabled: false, config: null, url: "http://192.168.1.50:8099" };
 let mockBans2: BlockedIp[] = [{ ip: "203.0.113.66", note: "griefing", date: "2026-12-02" }];
+const mockBss = { on: true };
 const mockJf = { key: false, theme: "", gpu: "none", plugins: [] as string[], libs: [{ name: "Films", type: "movies", paths: ["/media"] }] };
 const mockOffsite: OffsiteStatus = { enabled: true, dest: "/home/you/HomelabBackups", lastCopy: null, storedBytes: 0, storedFiles: 0 };
 const mockGames: Record<string, GameSettings> = {
@@ -1208,6 +1217,23 @@ const mock: Api = {
     await sleep(3000);
     mockVer[id] = version;
     return id === "rust" ? "Rust restarted and installed the newest version from Steam." : `Switched to ${version}. Backup made first.`;
+  },
+  async bssStatus() {
+    await sleep(300);
+    const on = mockBss.on;
+    return { installed: true, desktop: true, roblox: on, macroApp: on, honey: 3_052_489_930_097, session: on ? 740_200 : null, logAgeSecs: on ? 3 : 900, last: on ? "[19:48:08] INFO: Gathering at Pine Tree (AI Gather)" : null };
+  },
+  async bssAction(action) {
+    await sleep(1500);
+    mockBss.on = action !== "stop";
+  },
+  async bssScreenshot() {
+    await sleep(300);
+    return null;
+  },
+  async bssLogs() {
+    await sleep(300);
+    return "[19:47:55] INFO: Collecting Coconut Dispenser\n[19:48:08] INFO: Gathering at Pine Tree (AI Gather)\n";
   },
   async jfStatus() {
     await sleep(400);

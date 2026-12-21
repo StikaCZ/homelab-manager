@@ -132,6 +132,26 @@ export interface JoinNotifyStatus {
   hasDiscord: boolean;
 }
 
+/** Bee Swarm macro (Roblox + Revolution Macro on the server's virtual desktop). */
+export interface BssStatus {
+  /** The setup exists on the server. */
+  installed: boolean;
+  /** The virtual desktop is up. */
+  desktop: boolean;
+  /** Roblox (Sober) is open. */
+  roblox: boolean;
+  /** The Revolution Macro app is open. */
+  macroApp: boolean;
+  /** Honey last read by the macro. */
+  honey: number | null;
+  /** Honey made since the macro was started. */
+  session: number | null;
+  /** Seconds since the macro last wrote to its log. */
+  logAgeSecs: number | null;
+  /** The macro's last non-debug log line. */
+  last: string | null;
+}
+
 export interface JfDashboard {
   needsKey?: boolean;
   base?: string;
