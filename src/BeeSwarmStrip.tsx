@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import { Bug, Monitor, Play, RotateCw, ScrollText, Square } from "lucide-react";
+import { Bug, Monitor, Play, RotateCw, ScrollText, Settings2, Square } from "lucide-react";
 import { api } from "./api";
 import type { BssStatus } from "./types";
 
 interface Props {
   /** Changes when the server list refreshes; used to re-check the status. */
   tick: number;
+  /** Opens the Bee Swarm page (screen control, macro apps and settings). */
+  onManage: () => void;
 }
 
 /** How often the live screen refreshes while it's shown. */
@@ -16,7 +18,7 @@ const STATUS_EVERY = 30_000;
 const fmt = (n: number) => n.toLocaleString();
 
 /** Servers page: Roblox + Revolution Macro on the server's virtual desktop. */
-export function BeeSwarmStrip({ tick }: Props) {
+export function BeeSwarmStrip({ tick, onManage }: Props) {
   const [st, setSt] = useState<BssStatus | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -112,6 +114,9 @@ export function BeeSwarmStrip({ tick }: Props) {
         </button>
         <button className={`btn small ghost${log !== null ? " active" : ""}`} onClick={toggleLog} title="The macro's recent activity">
           <ScrollText size={14} /> Log
+        </button>
+        <button className="btn small" onClick={onManage} title="Control the screen, add macros, change settings and the schedule">
+          <Settings2 size={14} /> Manage
         </button>
       </div>
 

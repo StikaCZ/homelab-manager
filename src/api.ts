@@ -1,6 +1,6 @@
 import type { UiPrefs } from "./ui";
 import { downloadBlob } from "./modpack";
-import type { OldMods, Action, AlertChecks, AlertsStatus, AppKey, BlockedIp, StatusConfig, StatusInfo, AppSettings, SetupCheck, JellyfinStatus, BssStatus, PlayerHistory, Backup, CatalogTemplate, DiskReport, Schedule, ServerProbe, LastCopy, OffsiteStatus, GameSettings, NewWorld, ConnectionInfo, McInfo, McMod, NightlyStatus, PlayersSnapshot, RustPlugin, Service, Stats, TmodMod, VersionInfo, WorkshopItem, AppUpdateInfo, HealthIssue, PublicStatus, MediaItem, MediaProgress, JfDashboard, JoinNotify, JoinNotifyStatus, SummaryConfig, SummaryStatus, AutoUpdateConfig, AutoUpdateStatus, SecurityReport, AdoptCandidate, WebUpdateInfo, RouterStatus, GameMap, GameWatch, GameWatchStatus, ChunkyStatus, ChunkyStart, DhStart, CrashCheck, McMemory, McLag, RestartStatus, DrivesReport, LogSource, ServiceHealth, GameMods, GameModHit, GameRules, LiveMap, WorldBorder, Economy, PlaytimePay, PlaytimeStatus, ShopData, ShopRules, PriceChange, PricePreview, Rarity, ServerExtras, SystemUpdates, SalesStat, ItemInfo, HistoryEntry, PriceProfile, RareInfo, ConfigFile, EconomyMod } from "./types";
+import type { OldMods, Action, AlertChecks, AlertsStatus, AppKey, BlockedIp, StatusConfig, StatusInfo, AppSettings, SetupCheck, JellyfinStatus, BssStatus, BssApp, BssConfig, BssInput, RevSettings, PlayerHistory, Backup, CatalogTemplate, DiskReport, Schedule, ServerProbe, LastCopy, OffsiteStatus, GameSettings, NewWorld, ConnectionInfo, McInfo, McMod, NightlyStatus, PlayersSnapshot, RustPlugin, Service, Stats, TmodMod, VersionInfo, WorkshopItem, AppUpdateInfo, HealthIssue, PublicStatus, MediaItem, MediaProgress, JfDashboard, JoinNotify, JoinNotifyStatus, SummaryConfig, SummaryStatus, AutoUpdateConfig, AutoUpdateStatus, SecurityReport, AdoptCandidate, WebUpdateInfo, RouterStatus, GameMap, GameWatch, GameWatchStatus, ChunkyStatus, ChunkyStart, DhStart, CrashCheck, McMemory, McLag, RestartStatus, DrivesReport, LogSource, ServiceHealth, GameMods, GameModHit, GameRules, LiveMap, WorldBorder, Economy, PlaytimePay, PlaytimeStatus, ShopData, ShopRules, PriceChange, PricePreview, Rarity, ServerExtras, SystemUpdates, SalesStat, ItemInfo, HistoryEntry, PriceProfile, RareInfo, ConfigFile, EconomyMod } from "./types";
 
 /** True inside the Tauri window; false in a plain browser (design preview). */
 export const inTauri = "__TAURI_INTERNALS__" in window;
@@ -137,8 +137,16 @@ export interface Api {
   jfStatus(): Promise<JellyfinStatus>;
   bssStatus(): Promise<BssStatus>;
   bssAction(action: "start" | "stop" | "restart"): Promise<void>;
-  bssScreenshot(): Promise<string | null>;
+  bssScreenshot(quality?: number): Promise<string | null>;
   bssLogs(lines: number): Promise<string>;
+  bssInput(input: BssInput): Promise<void>;
+  bssInstallUrl(url: string): Promise<{ app: BssApp }>;
+  bssInstallFile(file: File): Promise<{ app: BssApp }>;
+  bssRemove(id: string): Promise<void>;
+  bssSetActive(id: string): Promise<void>;
+  bssConfigSet(config: Partial<BssConfig>): Promise<{ config: BssConfig }>;
+  bssRevGet(): Promise<RevSettings>;
+  bssRevSet(changes: { values?: Record<string, boolean | number>; webhookUrl?: string; field?: string; pattern?: string; minutes?: number; backpack?: number }): Promise<{ restarted: boolean }>;
   jfSetKey(key: string): Promise<void>;
   jfApply(action: string, opts: { css?: string; plugins?: string[]; libraries?: { name: string; kind: string; path: string }[]; language?: string }): Promise<string>;
   playersTrackingEnable(): Promise<void>;
@@ -390,8 +398,20 @@ const real: Api = {
   jfStatus: () => invoke("jf_status"),
   bssStatus: () => invoke("bss_status"),
   bssAction: (action) => invoke("bss_action", { action }),
-  bssScreenshot: () => invoke("bss_screenshot"),
+  bssScreenshot: (quality = 55) => invoke("bss_screenshot", { quality }),
   bssLogs: (lines) => invoke("bss_logs", { lines }),
+  bssInput: (input) => invoke("bss_input", { input }),
+  bssInstallUrl: (url) => invoke("bss_install_url", { url }),
+  bssInstallFile: async (file) => {
+    const core = await import("@tauri-apps/api/core");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    return core.invoke("bss_install_file", bytes, { headers: { "x-filename": safeFileName(file.name) } });
+  },
+  bssRemove: (id) => invoke("bss_remove", { id }),
+  bssSetActive: (id) => invoke("bss_set_active", { id }),
+  bssConfigSet: (config) => invoke("bss_config_set", { config }),
+  bssRevGet: () => invoke("bss_rev_get"),
+  bssRevSet: (changes) => invoke("bss_rev_set", { changes }),
   jfSetKey: (key) => invoke("jf_set_key", { key }),
   jfApply: (action, opts) => invoke("jf_apply", { action, ...opts }),
   playersTrackingEnable: () => invoke("players_tracking_enable"),
@@ -540,7 +560,24 @@ const mockVer: Record<string, string> = {};
 let mockTracking = false;
 const mockStatus: StatusInfo = { enabled: false, config: null, url: "http://192.168.1.50:8099" };
 let mockBans2: BlockedIp[] = [{ ip: "203.0.113.66", note: "griefing", date: "2026-12-02" }];
-const mockBss = { on: true };
+const mockBss = {
+  on: true,
+  apps: [{ id: "com.revolutionmacro.RevolutionMacro", name: "RevolutionMacro", version: "" }] as BssApp[],
+  config: { activeMacro: "com.revolutionmacro.RevolutionMacro", resolution: "1366x768", autostart: false, autoMacro: false, restartHours: 0, runFrom: "", runUntil: "" } as BssConfig,
+  rev: {
+    field: "pinetree", pattern: "AI Gather", minutes: 10, backpack: 98, webhookUrl: "",
+    fields: ["pinetree", "blueflower", "bamboo", "stump", "mountain", "rose", "pepper", "coconut", "strawberry", "pumpkin", "cactus", "pineapple", "spider", "mushroom", "clover", "sunflower", "dandelion"],
+    patterns: ["AI Gather", "Kettle", "CornerXSnake", "e_lol", "BlueFlower", "Bamboo"],
+    values: {
+      "dispensers.wealthClock": true, "dispensers.glue": true, "dispensers.blueberry": true, "dispensers.strawberry": true, "dispensers.coconut": true, "dispensers.treat": true, "dispensers.honey": true, "dispensers.royalJelly": true, "dispensers.antPass": true, "dispensers.roboPass": true,
+      "beesmas.stockings": true, "beesmas.honeyWreath": true, "beesmas.beesmasFeast": true, "beesmas.gingerbreadHouse": true, "beesmas.snowMachine": true, "beesmas.candles": true, "beesmas.samovar": false, "beesmas.lidArt": false,
+      "quest.polarBear": false, "quest.blackBear": true, "quest.brownBear": false, "quest.rileyBee": false, "quest.buckoBee": true,
+      "boost.blueBooster": true, "boost.redBooster": false, "boost.mountainBooster": false, "planters.auto": true,
+      "discord.enabled": false, "discord.disconnectEnabled": false, "discord.reconnectErrorEnabled": false, "discord.unexpectedDeathEnabled": false, "discord.planterMissingEnabled": false,
+      "join.reconnectAfterHours": 12, "join.preferredHiveSlot": 1, "player.moveSpeed": 27,
+    },
+  } as RevSettings,
+};
 const mockJf = { key: false, theme: "", gpu: "none", plugins: [] as string[], libs: [{ name: "Films", type: "movies", paths: ["/media"] }] };
 const mockOffsite: OffsiteStatus = { enabled: true, dest: "/home/you/HomelabBackups", lastCopy: null, storedBytes: 0, storedFiles: 0 };
 const mockGames: Record<string, GameSettings> = {
@@ -1221,7 +1258,49 @@ const mock: Api = {
   async bssStatus() {
     await sleep(300);
     const on = mockBss.on;
-    return { installed: true, desktop: true, roblox: on, macroApp: on, honey: 3_052_489_930_097, session: on ? 740_200 : null, logAgeSecs: on ? 3 : 900, last: on ? "[19:48:08] INFO: Gathering at Pine Tree (AI Gather)" : null };
+    return {
+      installed: true, desktop: true, roblox: on, macroApp: on, honey: 3_052_489_930_097, session: on ? 740_200 : null, logAgeSecs: on ? 3 : 900,
+      last: on ? "[19:48:08] INFO: Gathering at Pine Tree (AI Gather)" : null,
+      apps: mockBss.apps, config: { ...mockBss.config }, screen: { width: 1366, height: 768 },
+    };
+  },
+  async bssInput() {
+    await sleep(100);
+  },
+  async bssInstallUrl(url) {
+    await sleep(2000);
+    const app = { id: "com.example.OtherMacro", name: url.split("/").pop()?.replace(".flatpak", "") || "Other macro", version: "1.0" };
+    mockBss.apps.push(app);
+    return { app };
+  },
+  async bssInstallFile(file) {
+    await sleep(2000);
+    const app = { id: "com.example.UploadedMacro", name: file.name.replace(".flatpak", ""), version: "1.0" };
+    mockBss.apps.push(app);
+    return { app };
+  },
+  async bssRemove(id) {
+    await sleep(800);
+    mockBss.apps = mockBss.apps.filter((a) => a.id !== id);
+  },
+  async bssSetActive(id) {
+    await sleep(500);
+    mockBss.config.activeMacro = id;
+  },
+  async bssConfigSet(config) {
+    await sleep(700);
+    Object.assign(mockBss.config, config);
+    return { config: { ...mockBss.config } };
+  },
+  async bssRevGet() {
+    await sleep(300);
+    return JSON.parse(JSON.stringify(mockBss.rev));
+  },
+  async bssRevSet(changes) {
+    await sleep(900);
+    Object.assign(mockBss.rev.values, changes.values ?? {});
+    for (const k of ["field", "pattern", "minutes", "backpack", "webhookUrl"] as const) if (changes[k] !== undefined) Object.assign(mockBss.rev, { [k]: changes[k] });
+    return { restarted: mockBss.on };
   },
   async bssAction(action) {
     await sleep(1500);
@@ -1229,7 +1308,9 @@ const mock: Api = {
   },
   async bssScreenshot() {
     await sleep(300);
-    return null;
+    // A stand-in "screen" so the preview has something to click on.
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1366" height="768"><rect width="100%" height="100%" fill="#3b7a3b"/><rect x="384" y="196" width="598" height="397" fill="#eee"/><text x="683" y="400" font-size="28" text-anchor="middle" font-family="sans-serif">Revolution Macro (preview)</text></svg>`;
+    return `data:image/svg+xml;base64,${btoa(svg)}`;
   },
   async bssLogs() {
     await sleep(300);
@@ -1859,6 +1940,7 @@ function sendFile(file: File, ticket: string, index: number): Promise<void> {
 /** The web version: the same calls over /api; nothing that needs the desktop window. */
 const web: Api = {
   ...real,
+  bssInstallFile: (file) => webCall("/api/upload/bss_install_file", file, { "Content-Type": "application/octet-stream", "x-filename": safeFileName(file.name) }),
   async saveFile(fileName, bytes) {
     downloadBlob(fileName, bytes);
     return true;

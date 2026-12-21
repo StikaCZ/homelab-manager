@@ -150,7 +150,52 @@ export interface BssStatus {
   logAgeSecs: number | null;
   /** The macro's last non-debug log line. */
   last: string | null;
+  /** Macro apps installed on the virtual desktop (Flatpaks; Roblox left out). */
+  apps?: BssApp[];
+  config?: BssConfig;
+  /** The virtual screen's size, when it's running. */
+  screen?: { width: number; height: number } | null;
 }
+
+export interface BssApp {
+  id: string;
+  name: string;
+  version: string;
+}
+
+export interface BssConfig {
+  /** The macro app that runs (a Flatpak id). */
+  activeMacro: string;
+  resolution: "1366x768" | "1600x900" | "1920x1080";
+  /** Open Roblox and the macro after the server restarts. */
+  autostart: boolean;
+  /** Press the macro's Start key (F1) once it has opened. */
+  autoMacro: boolean;
+  /** Close and reopen everything every N hours (0 = off). */
+  restartHours: number;
+  /** Daily hours as "HH:MM", both empty when off. */
+  runFrom: string;
+  runUntil: string;
+}
+
+/** Revolution Macro's main settings, as simple values. */
+export interface RevSettings {
+  field: string;
+  pattern: string;
+  minutes: number;
+  backpack: number;
+  fields: string[];
+  patterns: string[];
+  webhookUrl: string;
+  /** "dispensers.wealthClock", "quest.blackBear", "join.reconnectAfterHours", … */
+  values: Record<string, boolean | number>;
+}
+
+export type BssInput =
+  | { kind: "click" | "double" | "right" | "move"; x: number; y: number }
+  | { kind: "scroll"; x: number; y: number; dir: "up" | "down"; amount?: number }
+  | { kind: "key"; key: string }
+  | { kind: "text"; text: string };
 
 export interface JfDashboard {
   needsKey?: boolean;

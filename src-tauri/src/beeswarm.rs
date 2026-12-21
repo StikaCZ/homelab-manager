@@ -1,111 +1,84 @@
-//! Bee Swarm macro: Roblox (Sober) and Revolution Macro running on a headless
+//! Bee Swarm macro: Roblox (Sober) and a macro app running on a headless
 //! virtual desktop on the server. Not a Docker stack, so it isn't in the
 //! services list (backups, updates and stats all assume compose); it gets its
-//! own card instead.
+//! own card and page instead.
 //!
-//! The server side is set up by hand (see the bss-* user systemd units and
-//! ~/.local/bin/bss-start). This module only reads its state and runs those
-//! fixed commands: nothing here takes free text from the page.
+//! All the work happens in bss_ctl.py, which the app copies to
+//! ~/.local/bin/bss-ctl on the server and runs with a fixed command name and a
+//! JSON object on stdin (so nothing from the page ever reaches a shell).
 
-use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use serde_json::Value;
 
 use crate::ssh;
 
-/// `systemctl --user` needs the user's runtime dir. Over SSH it is set, but in
-/// local mode (web version, `su - user`) it isn't.
-const USER_ENV: &str = r#"export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}""#;
+const SCRIPT: &str = include_str!("bss_ctl.py");
 
-const LOGS: &str = "$HOME/.var/app/com.revolutionmacro.RevolutionMacro/.local/state/RevolutionMacro/logs";
+/// Copied this run already (each app start copies it once, so updates land).
+static DEPLOYED: AtomicBool = AtomicBool::new(false);
 
-#[derive(Serialize, Debug, Default, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct BssStatus {
-    /// The setup exists on the server (bss-start is there).
-    installed: bool,
-    /// The virtual desktop (Xvnc) is up.
-    desktop: bool,
-    /// Roblox (Sober) is open.
-    roblox: bool,
-    /// The Revolution Macro app is open (not necessarily gathering).
-    macro_app: bool,
-    /// Honey last read by the macro.
-    honey: Option<u64>,
-    /// Honey made since the macro was started.
-    session: Option<u64>,
-    /// Seconds since the macro last wrote to its log (small = it's doing things).
-    log_age_secs: Option<u64>,
-    /// The macro's last non-debug log line.
-    last: Option<String>,
-}
+/// Commands bss-ctl knows; anything else is refused before it reaches the server.
+const COMMANDS: &[&str] = &["status", "start", "stop", "restart", "input", "install-file", "install-url", "remove", "set-active", "config-set", "rev-get", "rev-set", "logs"];
 
-const STATUS: &str = r#"
-__ENV__
-[ -x "$HOME/.local/bin/bss-start" ] || { echo installed=0; exit 0; }
-echo installed=1
-for u in bss-desktop bss-sober bss-revolution; do echo "$u=$(systemctl --user is-active "$u" 2>/dev/null)"; done
-L=$(command ls -t "__LOGS__"/*.log 2>/dev/null | head -1)
-if [ -n "$L" ]; then
-  echo "honey=$(grep -o 'Detected Honey: [0-9]*' "$L" | tail -1 | grep -o '[0-9]*$')"
-  echo "session=$(grep -o 'session=[0-9]*' "$L" | tail -1 | cut -d= -f2)"
-  echo "age=$(( $(date +%s) - $(stat -c %Y "$L") ))"
-  echo "last=$(grep -E '\] (INFO|WARNING|ERROR):' "$L" | tail -1 | cut -c1-200)"
-fi
-"#;
-
-fn script(s: &str) -> String {
-    s.replace("__ENV__", USER_ENV).replace("__LOGS__", LOGS)
-}
-
-fn parse_status(out: &str) -> BssStatus {
-    let mut st = BssStatus::default();
-    for line in out.lines() {
-        let Some((k, v)) = line.split_once('=') else { continue };
-        let v = v.trim();
-        match k.trim() {
-            "installed" => st.installed = v == "1",
-            "bss-desktop" => st.desktop = v == "active",
-            "bss-sober" => st.roblox = v == "active",
-            "bss-revolution" => st.macro_app = v == "active",
-            "honey" => st.honey = v.parse().ok(),
-            "session" => st.session = v.parse().ok(),
-            "age" => st.log_age_secs = v.parse().ok(),
-            "last" if !v.is_empty() => st.last = Some(v.to_string()),
-            _ => {}
-        }
+async fn deploy() -> Result<(), String> {
+    if DEPLOYED.load(Ordering::Relaxed) {
+        return Ok(());
     }
-    st
+    // Only set up where the Bee Swarm desktop already exists (see bss-start).
+    let out = ssh::run_with_input(
+        r#"[ -f "$HOME/.config/systemd/user/bss-desktop.service" ] || { echo none; exit 0; }
+mkdir -p "$HOME/.local/bin" && t=$(mktemp "$HOME/.local/bin/.bss-ctl.XXXXXX") && cat > "$t" && chmod 755 "$t" && mv -f "$t" "$HOME/.local/bin/bss-ctl"
+# The PC launcher and older setups call bss-start.
+printf '#!/bin/sh\nexec "$HOME/.local/bin/bss-ctl" start\n' > "$HOME/.local/bin/bss-start" && chmod 755 "$HOME/.local/bin/bss-start"
+echo ok"#
+            .into(),
+        SCRIPT.as_bytes().to_vec(),
+    )
+    .await?;
+    if out.trim() == "none" {
+        return Err("none".into());
+    }
+    DEPLOYED.store(true, Ordering::Relaxed);
+    Ok(())
 }
 
+/// Run one bss-ctl command with `args` as JSON on stdin; returns its JSON reply.
+async fn ctl(cmd: &str, args: Value) -> Result<Value, String> {
+    if !COMMANDS.contains(&cmd) {
+        return Err(format!("Unknown Bee Swarm command '{cmd}'."));
+    }
+    deploy().await?;
+    let out = ssh::run_with_input(format!(r#""$HOME/.local/bin/bss-ctl" {cmd}"#), args.to_string().into_bytes()).await?;
+    serde_json::from_str(out.trim().lines().last().unwrap_or("{}")).map_err(|_| format!("The server's answer didn't make sense: {}", out.trim()))
+}
+
+/// Status: { installed: false } when this server has no Bee Swarm desktop.
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn bss_status() -> Result<BssStatus, String> {
-    Ok(parse_status(&ssh::run_script(script(STATUS)).await?))
+pub async fn bss_status() -> Result<Value, String> {
+    match ctl("status", Value::Null).await {
+        Err(e) if e == "none" => Ok(serde_json::json!({ "installed": false })),
+        r => r,
+    }
 }
 
-/// start: open Roblox and the macro (whichever isn't open). stop: close both.
-/// restart: close both, then open them again.
+/// start | stop | restart (Roblox and the macro app).
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn bss_action(action: String) -> Result<(), String> {
-    let stop = "systemctl --user stop bss-revolution bss-sober 2>/dev/null; flatpak kill com.revolutionmacro.RevolutionMacro 2>/dev/null; flatpak kill org.vinegarhq.Sober 2>/dev/null; true";
-    let start = r#"[ -x "$HOME/.local/bin/bss-start" ] || { echo "The Bee Swarm setup isn't on this server." >&2; exit 1; }; "$HOME/.local/bin/bss-start" >/dev/null"#;
-    let body = match action.as_str() {
-        "start" => start.to_string(),
-        "stop" => stop.to_string(),
-        "restart" => format!("{stop}; sleep 3; {start}"),
-        _ => return Err(format!("Unknown action '{action}'.")),
-    };
-    ssh::run_script(format!("{USER_ENV}\n{body}\n")).await?;
+    if !matches!(action.as_str(), "start" | "stop" | "restart") {
+        return Err(format!("Unknown action '{action}'."));
+    }
+    ctl(&action, Value::Null).await?;
     let note = match action.as_str() { "start" => "Started", "stop" => "Stopped", _ => "Restarted" };
     crate::activity::log("beeswarm", note).await;
     Ok(())
 }
 
-/// A small JPEG of the virtual desktop, as a data URL (None when it isn't up).
+/// A JPEG of the virtual desktop, as a data URL (None when it isn't up).
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn bss_screenshot() -> Result<Option<String>, String> {
-    let out = ssh::run_script(
-        "f=$(mktemp --suffix=.jpg) && DISPLAY=:1 scrot -o -q 55 \"$f\" 2>/dev/null && base64 -w0 \"$f\"; rm -f \"$f\"".into(),
-    )
-    .await?;
+pub async fn bss_screenshot(quality: u8) -> Result<Option<String>, String> {
+    let q = quality.clamp(20, 90);
+    let out = ssh::run_script(format!("f=$(mktemp --suffix=.jpg) && DISPLAY=:1 scrot -o -q {q} \"$f\" 2>/dev/null && base64 -w0 \"$f\"; rm -f \"$f\"")).await?;
     let b64 = out.trim();
     Ok((!b64.is_empty() && b64.chars().all(|c| c.is_ascii_alphanumeric() || "+/=".contains(c))).then(|| format!("data:image/jpeg;base64,{b64}")))
 }
@@ -113,11 +86,74 @@ pub async fn bss_screenshot() -> Result<Option<String>, String> {
 /// The macro's recent log (debug lines left out).
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn bss_logs(lines: u32) -> Result<String, String> {
-    let lines = lines.clamp(20, 2000);
-    ssh::run_script(script(&format!(
-        r#"L=$(command ls -t "__LOGS__"/*.log 2>/dev/null | head -1); [ -n "$L" ] && grep -vE '\] DEBUG:' "$L" | tail -n {lines}"#
-    )))
-    .await
+    let v = ctl("logs", serde_json::json!({ "lines": lines })).await?;
+    Ok(v["text"].as_str().unwrap_or("").to_string())
+}
+
+/// A click, key or text on the virtual desktop: { kind, x, y, dir, amount, key, text }.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn bss_input(input: Value) -> Result<(), String> {
+    ctl("input", input).await.map(|_| ())
+}
+
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn bss_install_url(url: String) -> Result<Value, String> {
+    let v = ctl("install-url", serde_json::json!({ "url": url })).await?;
+    crate::activity::log("beeswarm", "Installed a macro app").await;
+    Ok(v)
+}
+
+#[cfg(feature = "desktop")]
+#[tauri::command]
+pub async fn bss_install_file(request: tauri::ipc::Request<'_>) -> Result<Value, String> {
+    let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
+        return Err("No file was sent.".into());
+    };
+    let file = request.headers().get("x-filename").and_then(|v| v.to_str().ok()).ok_or("No file name was sent.")?.to_string();
+    install_file(file, data.clone()).await
+}
+
+/// Shared by the desktop app and the web version: upload, then install.
+pub async fn install_file(file: String, data: Vec<u8>) -> Result<Value, String> {
+    if !file.ends_with(".flatpak") || file.contains('/') {
+        return Err("Only .flatpak files can be installed as macro apps.".into());
+    }
+    deploy().await?;
+    let path = ssh::run_with_input("t=$(mktemp /tmp/bss-upload-XXXXXX) && cat > \"$t\" && echo \"$t\"".into(), data).await?;
+    let v = ctl("install-file", serde_json::json!({ "file": file, "path": path.trim() })).await?;
+    crate::activity::log("beeswarm", &format!("Installed {file}")).await;
+    Ok(v)
+}
+
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn bss_remove(id: String) -> Result<(), String> {
+    ctl("remove", serde_json::json!({ "id": id })).await?;
+    crate::activity::log("beeswarm", &format!("Removed {id}")).await;
+    Ok(())
+}
+
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn bss_set_active(id: String) -> Result<(), String> {
+    ctl("set-active", serde_json::json!({ "id": id })).await.map(|_| ())
+}
+
+/// Screen size, start after a server restart, auto-press Start, schedule.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn bss_config_set(config: Value) -> Result<Value, String> {
+    ctl("config-set", config).await
+}
+
+/// Revolution Macro's main settings, as simple values.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn bss_rev_get() -> Result<Value, String> {
+    ctl("rev-get", Value::Null).await
+}
+
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn bss_rev_set(changes: Value) -> Result<Value, String> {
+    let v = ctl("rev-set", changes).await?;
+    crate::activity::log("beeswarm", "Changed macro settings").await;
+    Ok(v)
 }
 
 #[cfg(test)]
@@ -125,25 +161,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_running_setup() {
-        let out = "installed=1\nbss-desktop=active\nbss-sober=active\nbss-revolution=inactive\nhoney=3052489930097\nsession=740200\nage=4\nlast=[19:48:08] WARNING: Macro stall\n";
-        let st = parse_status(out);
-        assert!(st.installed && st.desktop && st.roblox && !st.macro_app);
-        assert_eq!(st.honey, Some(3_052_489_930_097));
-        assert_eq!(st.session, Some(740_200));
-        assert_eq!(st.log_age_secs, Some(4));
-        assert_eq!(st.last.as_deref(), Some("[19:48:08] WARNING: Macro stall"));
+    fn script_knows_every_command() {
+        for c in COMMANDS {
+            assert!(SCRIPT.contains(&format!("\"{c}\":")), "bss_ctl.py has no '{c}' command");
+        }
     }
 
-    #[test]
-    fn not_installed() {
-        assert_eq!(parse_status("installed=0\n"), BssStatus::default());
-    }
-
-    #[test]
-    fn empty_values_stay_none() {
-        let st = parse_status("installed=1\nhoney=\nsession=\nlast=\n");
-        assert!(st.installed);
-        assert_eq!((st.honey, st.session, st.last), (None, None, None));
+    #[tokio::test]
+    async fn unknown_commands_are_refused_locally() {
+        assert!(ctl("rm -rf", Value::Null).await.unwrap_err().contains("Unknown"));
     }
 }

@@ -255,6 +255,23 @@ async fn cmd(State(state): State<Shared>, headers: HeaderMap, Path(name): Path<S
     }
 }
 
+/// A macro app (.flatpak) for the Bee Swarm desktop, as the raw body.
+async fn upload_bss(State(state): State<Shared>, headers: HeaderMap, body: Bytes) -> Response {
+    if !same_origin(&headers) {
+        return err(StatusCode::FORBIDDEN, "Requests from other sites aren't allowed.");
+    }
+    if !logged_in(&state, &headers) {
+        return err(StatusCode::UNAUTHORIZED, "Please log in again.");
+    }
+    let Some(file) = headers.get("x-filename").and_then(|v| v.to_str().ok()).map(String::from) else {
+        return err(StatusCode::BAD_REQUEST, "No file name was sent.");
+    };
+    match crate::beeswarm::install_file(file, body.to_vec()).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
 async fn upload_mod(State(state): State<Shared>, headers: HeaderMap, body: Bytes) -> Response {
     if !same_origin(&headers) {
         return err(StatusCode::FORBIDDEN, "Requests from other sites aren't allowed.");
@@ -507,8 +524,15 @@ async fn dispatch(name: &str, a: Value) -> Result<Value, String> {
         "jf_set_key" => res(crate::jellyfin::jf_set_key(arg(&a, "key")?)),
         "bss_status" => res(crate::beeswarm::bss_status().await),
         "bss_action" => res(crate::beeswarm::bss_action(arg(&a, "action")?).await),
-        "bss_screenshot" => res(crate::beeswarm::bss_screenshot().await),
+        "bss_screenshot" => res(crate::beeswarm::bss_screenshot(arg(&a, "quality")?).await),
         "bss_logs" => res(crate::beeswarm::bss_logs(arg(&a, "lines")?).await),
+        "bss_input" => res(crate::beeswarm::bss_input(arg(&a, "input")?).await),
+        "bss_install_url" => res(crate::beeswarm::bss_install_url(arg(&a, "url")?).await),
+        "bss_remove" => res(crate::beeswarm::bss_remove(arg(&a, "id")?).await),
+        "bss_set_active" => res(crate::beeswarm::bss_set_active(arg(&a, "id")?).await),
+        "bss_config_set" => res(crate::beeswarm::bss_config_set(arg(&a, "config")?).await),
+        "bss_rev_get" => res(crate::beeswarm::bss_rev_get().await),
+        "bss_rev_set" => res(crate::beeswarm::bss_rev_set(arg(&a, "changes")?).await),
         "jf_apply" => res(crate::jellyfin::jf_apply(arg(&a, "action")?, arg(&a, "css")?, arg(&a, "plugins")?, arg(&a, "libraries")?, arg(&a, "language")?).await),
         "update_service" => res(crate::maintenance::update_service(arg(&a, "id")?).await),
         "backup_service" => res(crate::maintenance::backup_service(arg(&a, "id")?).await),
@@ -743,6 +767,7 @@ pub async fn serve() {
         .route("/api/auth/logout", post(auth_logout))
         .route("/api/cmd/{name}", post(cmd).layer(DefaultBodyLimit::max(4 * 1024 * 1024)))
         .route("/api/upload/mc_upload_mod", post(upload_mod).layer(DefaultBodyLimit::max(200 * 1024 * 1024)))
+        .route("/api/upload/bss_install_file", post(upload_bss).layer(DefaultBodyLimit::max(1024 * 1024 * 1024)))
         .route("/api/upload/media", post(upload_media).layer(DefaultBodyLimit::disable()))
         .fallback_service(pages)
         .layer(axum::middleware::map_response(security_headers))

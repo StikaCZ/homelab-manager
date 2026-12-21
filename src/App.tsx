@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, Fragment } from "react";
-import { ArrowUp, ArrowUpCircle, Archive, Bell, Menu, Clock, Cpu, HardDrive, Megaphone, Paintbrush, Plus, RefreshCw, Server, Settings as SettingsIcon, ShieldCheck } from "lucide-react";
+import { ArrowUp, ArrowUpCircle, Archive, Bell, Bug, Menu, Clock, Cpu, HardDrive, Megaphone, Paintbrush, Plus, RefreshCw, Server, Settings as SettingsIcon, ShieldCheck } from "lucide-react";
 import { api, errorText, inTauri, inWeb } from "./api";
 import { HostStatsBar } from "./HostStatsBar";
 import { NightlyBar } from "./NightlyBar";
@@ -22,6 +22,7 @@ import { AutoUpdateCard } from "./AutoUpdateCard";
 import { JoinNotifyCard } from "./JoinNotifyCard";
 import { JellyfinStrip } from "./JellyfinStrip";
 import { BeeSwarmStrip } from "./BeeSwarmStrip";
+import { BeeSwarmPage } from "./BeeSwarmPage";
 import { BrandMark, applyColor, applyTheme, colorHex } from "./brand";
 import { CustomiseDialog } from "./CustomiseDialog";
 import { GameUpdatesCard } from "./GameUpdatesCard";
@@ -53,6 +54,11 @@ export default function App() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [guard, setGuard] = useState<{ id: string; check: GuardCheck } | null>(null);
   const [page, setPage] = useState<Page>("servers");
+  // Only servers with the Bee Swarm virtual desktop get its page in the sidebar.
+  const [hasBss, setHasBss] = useState(false);
+  useEffect(() => {
+    if (conn.kind === "ok") api.bssStatus().then((s) => setHasBss(!!s.installed)).catch(() => setHasBss(false));
+  }, [conn.kind]);
   const [adding, setAdding] = useState(false);
   const [secScore, setSecScore] = useState<number | null>(() => {
     const v = localStorage.getItem("homelab.securityScore");
@@ -395,7 +401,7 @@ export default function App() {
   const running = services?.filter((s) => s.state === "running").length ?? 0;
 
   const disconnected = conn.kind === "error";
-  const title = { servers: "Servers", backups: "Backups", alerts: "Alerts", schedules: "Schedules", disk: "Disk space", system: "PC & updates", status: "Status page", security: "Security", settings: "Settings" }[page];
+  const title = { servers: "Servers", backups: "Backups", beeswarm: "Bee Swarm", alerts: "Alerts", schedules: "Schedules", disk: "Disk space", system: "PC & updates", status: "Status page", security: "Security", settings: "Settings" }[page];
   const subtitle =
     page === "servers"
       ? services
@@ -405,6 +411,7 @@ export default function App() {
           : "Loading…"
       : {
           backups: "Nightly automatic backups, a copy on this PC, and each server's saved backups",
+          beeswarm: "Roblox and your macro on the server's virtual screen",
           alerts: "Get a push on your phone (and Discord) when something goes wrong",
           schedules: "Restart, start or stop servers automatically",
           disk: "What's using space on the server, and safe clean-ups",
@@ -509,6 +516,7 @@ export default function App() {
             badge={services ? `${running}/${services.length}` : undefined} />
           <NavItem icon={<Archive size={16} />} label="Backups" active={page === "backups"} onClick={() => setPage("backups")}
             dot={nav ? (nav.nightlyFailed ? "bad" : nav.nightlyOn ? "ok" : "off") : undefined} />
+          {hasBss && <NavItem icon={<Bug size={16} />} label="Bee Swarm" active={page === "beeswarm"} onClick={() => setPage("beeswarm")} />}
           <div className="nav-group">Tools</div>
           <NavItem icon={<Bell size={16} />} label="Alerts" active={page === "alerts"} onClick={() => setPage("alerts")}
             dot={nav ? (nav.alertsOn ? "ok" : "off") : undefined} />
@@ -588,7 +596,7 @@ export default function App() {
                 return !disconnected && services?.some((s) => s.id === "jellyfin") && (
                   <JellyfinStrip key="jellyfin" tick={updatedAt?.getTime() ?? 0} onAdd={() => openPanel("jellyfin", "media")} onConnect={() => openPanel("jellyfin", "customise")} />
                 );
-              if (sec.key === "beeswarm") return !disconnected && <BeeSwarmStrip key="beeswarm" tick={updatedAt?.getTime() ?? 0} />;
+              if (sec.key === "beeswarm") return !disconnected && <BeeSwarmStrip key="beeswarm" tick={updatedAt?.getTime() ?? 0} onManage={() => setPage("beeswarm")} />;
               return <Fragment key="servers">{renderServerCards()}</Fragment>;
             })}
             {!ui.dashboard.sections.some((sec) => sec.key === "servers" && sec.on) && (
@@ -629,6 +637,7 @@ export default function App() {
             <AutoUpdateCard services={services} />
           </>
         )}
+        {page === "beeswarm" && !disconnected && <BeeSwarmPage />}
         {page === "disk" && !disconnected && <DiskPage />}
         {page === "system" && !disconnected && <SystemPage />}
         {page === "security" && !disconnected && services && (
@@ -694,7 +703,7 @@ export default function App() {
   );
 }
 
-type Page = "servers" | "backups" | "alerts" | "schedules" | "disk" | "system" | "status" | "security" | "settings";
+type Page = "servers" | "backups" | "beeswarm" | "alerts" | "schedules" | "disk" | "system" | "status" | "security" | "settings";
 
 function NavItem(props: { icon: ReactNode; label: string; active: boolean; onClick: () => void; badge?: string; dot?: "ok" | "bad" | "off" }) {
   return (
