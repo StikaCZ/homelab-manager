@@ -401,6 +401,8 @@ export interface DiskReport {
   total: number;
   used: number;
   backups: [string, number][];
+  /** How many backup files each server has. */
+  backupCounts?: [string, number][];
   trash: [string, number][];
   imagesTotal: number;
   imagesReclaimable: number;

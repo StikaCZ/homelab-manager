@@ -40,6 +40,8 @@ pub struct DiskReport {
     total: u64,
     used: u64,
     backups: Vec<(String, u64)>,
+    /// How many backup files each server has.
+    backup_counts: Vec<(String, u64)>,
     trash: Vec<(String, u64)>,
     images_total: u64,
     images_reclaimable: u64,
@@ -86,6 +88,7 @@ for kp in "$@"; do k=${kp%%:*}; p=${kp#*:}; ( s=$(timeout 20 du -sb "/h$p" 2>/de
 fi
 wait
 echo @@BACKUPS@@; awk -F'\t' '$1=="B"{n=$2; sub(/.*\//,"",n); print n"\t"$3}' "$T/sizes"
+echo @@BCOUNT@@; for d in /opt/homelab/backups/*/; do [ -d "$d" ] && printf '%s\t%s\n' "$(basename "$d")" "$(ls -1 "$d" 2>/dev/null | grep -c '\.tar\.gz$')"; done
 echo @@TRASH@@; awk -F'\t' '$1=="T"{n=$2; sub(/.*\//,"",n); print n"\t"$3}' "$T/sizes"
 echo @@LEFT@@; awk -F'\t' '$1=="L"{print $2"\t"$3}' "$T/sizes"
 echo @@IMAGES@@; cat "$T/images" 2>/dev/null
@@ -139,6 +142,7 @@ fn parse_report(out: &str, list: &[(String, String)]) -> DiskReport {
     r.used = df.next().unwrap_or(0);
     r.partial = out.lines().any(|l| l.ends_with("\t?"));
     r.backups = pairs(section(out, "BACKUPS"));
+    r.backup_counts = pairs(section(out, "BCOUNT"));
     r.trash = pairs(section(out, "TRASH"));
     if let Some(line) = section(out, "IMAGES").lines().find(|l| l.starts_with("Images")) {
         let f: Vec<&str> = line.split('\t').collect();
@@ -154,7 +158,7 @@ fn parse_report(out: &str, list: &[(String, String)]) -> DiskReport {
     r
 }
 
-/// what: "images" | "trash" | a path from the leftovers file
+/// what: "images" | "trash" | "backups:<server>" (keep only its newest backup) | a path from the leftovers file
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn disk_clean(what: String) -> Result<String, String> {
     match what.as_str() {
@@ -165,6 +169,33 @@ pub async fn disk_clean(what: String) -> Result<String, String> {
         "trash" => {
             ssh::run("[ -d /opt/homelab/.trash ] && docker run --rm -v /opt/homelab/.trash:/t alpine:3 sh -c 'rm -rf /t/* /t/.[!.]* 2>/dev/null; true'; true".into()).await?;
             Ok("Emptied the trash.".into())
+        }
+        b if b.starts_with("backups:") => {
+            let name = &b["backups:".len()..];
+            if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.') || name.starts_with('.') {
+                return Err("Bad server name.".into());
+            }
+            // Keep the newest real backup (a safety copy made before a restore only if there's nothing else).
+            let out = ssh::run(format!(
+                r#"d=/opt/homelab/backups/{name}; [ -d "$d" ] || {{ echo 'No backups for that server.' >&2; exit 1; }}
+docker run --rm -v "$d":/b alpine:3 sh -c '
+cd /b || exit 1
+keep=$(ls -1t *.tar.gz 2>/dev/null | grep -v before-restore | head -1)
+[ -n "$keep" ] || keep=$(ls -1t *.tar.gz 2>/dev/null | head -1)
+[ -n "$keep" ] || {{ echo "0 0 -"; exit 0; }}
+n=0; freed=0
+for f in *.tar.gz; do [ "$f" = "$keep" ] && continue; s=$(stat -c %s "$f"); rm -f -- "$f" && n=$((n+1)) && freed=$((freed+s)); done
+echo "$n $freed $keep"'"#
+            ))
+            .await?;
+            let f: Vec<&str> = out.split_whitespace().collect();
+            let (n, freed, keep) = (f.first().copied().unwrap_or("0"), f.get(1).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0), f.get(2).copied().unwrap_or("-"));
+            crate::activity::log(name, &format!("Deleted {n} old backups (kept {keep})")).await;
+            Ok(if n == "0" {
+                format!("{name} only has one backup, so there was nothing to delete.")
+            } else {
+                format!("Deleted {n} old {name} backups and freed {:.1} GB. Kept the newest: {keep}.", freed as f64 / 1e9)
+            })
         }
         path => {
             let list = leftovers();
@@ -187,11 +218,12 @@ mod tests {
 
     #[test]
     fn report() {
-        let out = "@@DF@@\n478000000000 52000000000\n@@BACKUPS@@\nminecraft\t3000000000\nn8n\t5000000\n@@TRASH@@\n@@IMAGES@@\nImages\t12.3GB\t4.1GB (33%)\n@@LEFT@@\n/srv/old-server\t700000000\n/etc\t5\n/path/to\t?\n";
+        let out = "@@DF@@\n478000000000 52000000000\n@@BACKUPS@@\nminecraft\t3000000000\nn8n\t5000000\n@@BCOUNT@@\nminecraft\t7\nn8n\t1\n@@TRASH@@\n@@IMAGES@@\nImages\t12.3GB\t4.1GB (33%)\n@@LEFT@@\n/srv/old-server\t700000000\n/etc\t5\n/path/to\t?\n";
         let list = vec![("/srv/old-server".to_string(), "Old server".to_string()), ("/path/to".to_string(), "Placeholder folder".to_string())];
         let r = parse_report(out, &list);
         assert_eq!(r.total, 478_000_000_000);
         assert_eq!(r.backups.len(), 2);
+        assert_eq!(r.backup_counts, vec![("minecraft".to_string(), 7), ("n8n".to_string(), 1)]);
         assert_eq!(r.images_total, 12_300_000_000);
         assert_eq!(r.images_reclaimable, 4_100_000_000);
         assert_eq!(r.leftovers.len(), 2, "only listed leftovers are reported");

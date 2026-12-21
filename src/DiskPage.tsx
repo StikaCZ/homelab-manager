@@ -117,8 +117,21 @@ export function DiskPage() {
       <section className="nightly page-card">
         <div className="nightly-head"><strong>Backups</strong> <span className="subtle">{bytes(backupsTotal)}</span></div>
         <div className="nightly-body">
-          <ul className="disk-list">{[...r.backups].sort((a, b) => b[1] - a[1]).map(([n, b]) => <li key={n}><span>{n}</span><span>{bytes(b)}</span></li>)}</ul>
-          <p className="small subtle">The 7 newest per server are kept; older ones are removed automatically. A copy is also on your PC if you use "Copy on this PC".</p>
+          <ul className="disk-list">
+            {[...r.backups].sort((a, b) => b[1] - a[1]).map(([n, b]) => {
+              const count = (r.backupCounts ?? []).find(([c]) => c === n)?.[1] ?? 0;
+              return (
+                <li key={n}>
+                  <span>{n} <span className="subtle small">· {count} backup{count === 1 ? "" : "s"}</span></span>
+                  <span className="install-row">
+                    {bytes(b)}
+                    {count > 1 && twoClick(`backups:${n}`, "Keep newest only", () => clean(`backups:${n}`))}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="small subtle">The 7 newest per server are kept; older ones are removed automatically. "Keep newest only" deletes all of that server's backups except the newest one, for good.</p>
         </div>
       </section>
 
