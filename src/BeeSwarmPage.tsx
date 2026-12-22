@@ -464,7 +464,8 @@ function DesktopSchedule({ config, busy, run }: { config: BssConfig; busy: boole
       </div>
       <div className="bss-switches">
         <Switch checked={d.autostart} onChange={(v) => setD({ ...d, autostart: v })} label="Open Roblox and the macro after the server restarts" />
-        <Switch checked={d.autoMacro} onChange={(v) => setD({ ...d, autoMacro: v })} label="Press Start (F1) automatically once the macro opens" />
+        <Switch checked={d.resume ?? true} onChange={(v) => setD({ ...d, resume: v })} label="If the macro was running when the server went down, start it again" />
+        <Switch checked={d.autoMacro} onChange={(v) => setD({ ...d, autoMacro: v })} label="Press Start automatically whenever the macro opens" />
       </div>
 
       <h3 className="bss-h">Schedule</h3>

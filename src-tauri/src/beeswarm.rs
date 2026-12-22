@@ -19,7 +19,7 @@ const SCRIPT: &str = include_str!("bss_ctl.py");
 static DEPLOYED: AtomicBool = AtomicBool::new(false);
 
 /// Commands bss-ctl knows; anything else is refused before it reaches the server.
-const COMMANDS: &[&str] = &["status", "start", "stop", "restart", "input", "install-file", "install-url", "remove", "set-active", "config-set", "rev-get", "rev-set", "logs"];
+const COMMANDS: &[&str] = &["status", "start", "stop", "restart", "input", "install-file", "install-url", "remove", "set-active", "config-set", "rev-get", "rev-set", "logs", "boot", "heartbeat"];
 
 async fn deploy() -> Result<(), String> {
     if DEPLOYED.load(Ordering::Relaxed) {

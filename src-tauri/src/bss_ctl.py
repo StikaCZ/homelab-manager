@@ -10,7 +10,7 @@ and key presses to the desktop.
 Usage: bss-ctl <command>   (arguments, when any, as a JSON object on stdin)
 Prints JSON on success; a plain message on stderr and exit 1 on failure.
 """
-BSS_CTL_VERSION = 1
+BSS_CTL_VERSION = 2
 
 import ctypes
 import ctypes.util
@@ -31,6 +31,7 @@ os.environ["DISPLAY"] = ":1"
 
 CFG_DIR = f"{HOME}/.config/bss"
 CFG = f"{CFG_DIR}/config.json"
+STATE = f"{CFG_DIR}/state.json"   # {"macroing": bool}: was the macro running (for resuming after a restart)
 UNITS = f"{HOME}/.config/systemd/user"
 BIN = f"{HOME}/.local/bin"
 SOBER = "org.vinegarhq.Sober"
@@ -40,7 +41,7 @@ REV_LOGS = f"{HOME}/.var/app/{REV}/.local/state/RevolutionMacro/logs"
 MACRO_UNIT = "bss-revolution"  # the macro slot (named after the first macro it ran)
 MACRO_OUT = "/tmp/rev.out"      # stdout/stderr of whichever macro runs
 RESOLUTIONS = ["1366x768", "1600x900", "1920x1080"]
-DEFAULTS = {"activeMacro": REV, "resolution": "1366x768", "autostart": False, "autoMacro": False,
+DEFAULTS = {"activeMacro": REV, "resolution": "1366x768", "autostart": False, "autoMacro": False, "resume": True,
             "restartHours": 0, "runFrom": "", "runUntil": ""}
 
 
@@ -58,6 +59,14 @@ def sctl(*a):
 
 def active(unit):
     return sctl("is-active", "-q", unit).returncode == 0
+
+
+def roblox_running():
+    """Roblox is open: our unit, or a copy the macro launched itself (when it rejoins
+    the game it closes Roblox and opens it again outside our unit)."""
+    if active("bss-sober"):
+        return True
+    return SOBER in sh(["flatpak", "ps", "--columns=application"]).stdout.split()
 
 
 def write_atomic(path, text, mode=0o644):
@@ -80,6 +89,18 @@ def load_cfg():
 
 def save_cfg(c):
     write_atomic(CFG, json.dumps(c, indent=2) + "\n")
+
+
+def load_state():
+    try:
+        return json.load(open(STATE))
+    except (OSError, ValueError):
+        return {}
+
+
+def set_macroing(on):
+    if load_state().get("macroing") != on:
+        write_atomic(STATE, json.dumps({"macroing": on, "at": int(time.time())}) + "\n")
 
 
 def args():
@@ -105,6 +126,13 @@ def windows():
         if m and int(m.group(3)) > 50 and m.group(2) not in found:
             found[m.group(2)] = int(m.group(1), 16)
     return found
+
+
+def geometry(wid):
+    """(x, y, width, height) of a window on the screen."""
+    out = sh(["xwininfo", "-id", str(wid)]).stdout
+    v = {k: int(n) for k, n in re.findall(r"(Absolute upper-left [XY]|Width|Height):\s+(-?\d+)", out)}
+    return v.get("Absolute upper-left X", 0), v.get("Absolute upper-left Y", 0), v.get("Width", 0), v.get("Height", 0)
 
 
 class X:
@@ -259,14 +287,14 @@ def macro_window(c):
     return "Revolution Macro" if c["activeMacro"] == REV else None
 
 
-def start(c=None):
+def start(c=None, press=False):
     c = c or load_cfg()
     sctl("start", "bss-desktop", "bss-openbox")
     for _ in range(20):
         if os.path.exists(f"{os.environ['XDG_RUNTIME_DIR']}/bss-vnc.sock"):
             break
         time.sleep(0.5)
-    if not active("bss-sober"):
+    if not roblox_running():
         sctl("reset-failed", "bss-sober")
         sh(["systemd-run", "--user", "--unit=bss-sober", "--setenv=DISPLAY=:1", "flatpak", "run", SOBER])
     started = False
@@ -288,20 +316,62 @@ def start(c=None):
             # parks its window in a corner, and a window over the game breaks
             # its screen reading (hive claim, menus).
             X().raise_window(wid)
-    if started and c["autoMacro"]:
-        # Give the macro's page time to load, then press its Start hotkey.
-        if c["activeMacro"] == REV:
-            for _ in range(90):
-                if "AckPreloadFromUI" in open(MACRO_OUT, errors="replace").read():
-                    break
-                time.sleep(1)
-        time.sleep(5)
-        X().combo("F1")
+    if press or (started and c["autoMacro"]):
+        press_start(c)
     return {}
+
+
+def log_size():
+    log = last_log()
+    return (log, os.path.getsize(log)) if log else (None, 0)
+
+
+def macroing_now(c=None):
+    """The macro is open and has written to its log in the last 3 minutes (it logs
+    constantly while it runs, and goes quiet when stopped or paused)."""
+    c = c or load_cfg()
+    if not (roblox_running() and active(MACRO_UNIT)):
+        return False
+    log = last_log() if c["activeMacro"] == REV else (MACRO_OUT if os.path.exists(MACRO_OUT) else None)
+    return bool(log) and time.time() - os.path.getmtime(log) < 180
+
+
+def press_start(c):
+    """Press the macro's Start button. Its F1 hotkey ignores simulated keys, so click
+    the button (bottom-left of Revolution's window), and check that it took."""
+    if c["activeMacro"] != REV:
+        X().combo("F1")
+        return
+    for _ in range(120):  # wait until its page has loaded
+        if os.path.exists(MACRO_OUT) and "AckPreloadFromUI" in open(MACRO_OUT, errors="replace").read():
+            break
+        time.sleep(1)
+    time.sleep(10)
+    for attempt in range(3):
+        wid = windows().get("Revolution Macro")
+        if not wid:
+            time.sleep(10)
+            continue
+        X().raise_window(wid)
+        time.sleep(1)
+        x, y, w, h = geometry(wid)
+        before = log_size()
+        xs = X()
+        xs.move(x + 45, y + h - 20)
+        xs.button(1)
+        for _ in range(45):
+            time.sleep(2)
+            now = log_size()
+            if now[0] != before[0] or now[1] - before[1] > 2000:
+                set_macroing(True)
+                return
+        time.sleep(5)
+    print("Pressed Start but the macro didn't begin; press it yourself.", file=sys.stderr)
 
 
 def stop(_c=None):
     c = load_cfg()
+    set_macroing(False)  # stopped on purpose: don't resume it after a restart
     sctl("stop", MACRO_UNIT, "bss-sober")
     for app in (c["activeMacro"], SOBER):
         sh(["flatpak", "kill", app])
@@ -309,9 +379,30 @@ def stop(_c=None):
 
 
 def restart():
+    was = macroing_now()
     stop()
     time.sleep(3)
-    return start()
+    return start(press=was)
+
+
+def cmd_boot(_a=None):
+    """After the server starts: reopen everything and press Start if the macro was
+    running when it went down (resume), or just open it (autostart)."""
+    c = load_cfg()
+    if c["resume"] and load_state().get("macroing"):
+        return start(c, press=True)
+    if c["autostart"]:
+        return start(c)
+    return {}
+
+
+def cmd_heartbeat(_a=None):
+    """Every few minutes: remember whether the macro is running. Only a running-but-
+    idle macro counts as stopped; everything being closed (a shutdown, a crash) keeps
+    the last answer, so a restart can bring it back."""
+    if roblox_running() and active(MACRO_UNIT):
+        set_macroing(macroing_now())
+    return load_state()
 
 
 def install_bundle(path):
@@ -416,8 +507,8 @@ Wants=bss-openbox.service
 [Service]
 Type=oneshot
 ExecStartPre=/bin/sleep 20
-ExecStart=%h/.local/bin/bss-ctl start
-TimeoutStartSec=300
+ExecStart=%h/.local/bin/bss-ctl boot
+TimeoutStartSec=600
 
 [Install]
 WantedBy=default.target
@@ -444,7 +535,7 @@ def cmd_config_set(a):
         if a["resolution"] not in RESOLUTIONS:
             raise Fail("Pick one of: " + ", ".join(RESOLUTIONS))
         c["resolution"] = a["resolution"]
-    for k in ("autostart", "autoMacro"):
+    for k in ("autostart", "autoMacro", "resume"):
         if k in a:
             c[k] = bool(a[k])
     if "restartHours" in a:
@@ -469,13 +560,14 @@ def cmd_config_set(a):
         text = open(unit).read()
         write_atomic(unit, re.sub(r"-geometry \d+x\d+", f"-geometry {c['resolution']}", text))
         sctl("daemon-reload")
-        was = active("bss-sober") or active(MACRO_UNIT)
+        was = roblox_running() or active(MACRO_UNIT)
         stop()
         sctl("restart", "bss-desktop", "bss-openbox")
         if was:
             start(c)
     # After a server restart.
-    if c["autostart"]:
+    timer("bss-heartbeat", "OnActiveSec=2min\nOnUnitActiveSec=2min\nUnit=bss-sched@heartbeat.service" if c["resume"] else None)
+    if c["autostart"] or c["resume"]:
         write_atomic(f"{UNITS}/bss-autostart.service", AUTOSTART)
         sctl("daemon-reload")
         sctl("enable", "bss-autostart.service")
@@ -659,7 +751,7 @@ def last_log():
 
 def cmd_status(_a=None):
     c = load_cfg()
-    st = {"version": BSS_CTL_VERSION, "installed": True, "desktop": active("bss-desktop"), "roblox": active("bss-sober"),
+    st = {"version": BSS_CTL_VERSION, "installed": True, "desktop": active("bss-desktop"), "roblox": roblox_running(),
           "macroApp": active(MACRO_UNIT), "honey": None, "session": None, "logAgeSecs": None, "last": None,
           "apps": apps(), "config": c, "screen": None}
     w, h = screen_size() if st["desktop"] else (0, 0)
@@ -692,7 +784,7 @@ COMMANDS = {
     "status": cmd_status, "start": lambda a: start(), "stop": lambda a: stop(), "restart": lambda a: restart(),
     "input": cmd_input, "install-file": cmd_install_file, "install-url": cmd_install_url, "remove": cmd_remove,
     "set-active": cmd_set_active, "config-set": cmd_config_set, "rev-get": cmd_rev_get, "rev-set": cmd_rev_set,
-    "logs": cmd_logs,
+    "logs": cmd_logs, "boot": cmd_boot, "heartbeat": cmd_heartbeat,
 }
 
 if __name__ == "__main__":

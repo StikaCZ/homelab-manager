@@ -169,8 +169,10 @@ export interface BssConfig {
   resolution: "1366x768" | "1600x900" | "1920x1080";
   /** Open Roblox and the macro after the server restarts. */
   autostart: boolean;
-  /** Press the macro's Start key (F1) once it has opened. */
+  /** Press the macro's Start button once it has opened. */
   autoMacro: boolean;
+  /** If the macro was running when the server went down, reopen it and press Start. */
+  resume: boolean;
   /** Close and reopen everything every N hours (0 = off). */
   restartHours: number;
   /** Daily hours as "HH:MM", both empty when off. */

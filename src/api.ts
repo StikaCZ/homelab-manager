@@ -563,7 +563,7 @@ let mockBans2: BlockedIp[] = [{ ip: "203.0.113.66", note: "griefing", date: "202
 const mockBss = {
   on: true,
   apps: [{ id: "com.revolutionmacro.RevolutionMacro", name: "RevolutionMacro", version: "" }] as BssApp[],
-  config: { activeMacro: "com.revolutionmacro.RevolutionMacro", resolution: "1366x768", autostart: false, autoMacro: false, restartHours: 0, runFrom: "", runUntil: "" } as BssConfig,
+  config: { activeMacro: "com.revolutionmacro.RevolutionMacro", resolution: "1366x768", autostart: false, autoMacro: false, resume: true, restartHours: 0, runFrom: "", runUntil: "" } as BssConfig,
   rev: {
     field: "pinetree", pattern: "AI Gather", minutes: 10, backpack: 98, webhookUrl: "",
     fields: ["pinetree", "blueflower", "bamboo", "stump", "mountain", "rose", "pepper", "coconut", "strawberry", "pumpkin", "cactus", "pineapple", "spider", "mushroom", "clover", "sunflower", "dandelion"],
