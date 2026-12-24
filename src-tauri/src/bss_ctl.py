@@ -227,10 +227,77 @@ class X:
             e.cm.l[0], e.cm.l[1], e.cm.l[3] = l0, l1, l3
             self.x.XSendEvent(self.d, root, 0, (1 << 19) | (1 << 20), ctypes.byref(e))
 
+        self._send = send
         send(b"_NET_ACTIVE_WINDOW", 2)
         if above:
             send(b"_NET_WM_STATE", 1, self.x.XInternAtom(self.d, b"_NET_WM_STATE_ABOVE", 0), 2)
         self.flush()
+
+
+def move_window(wid, x, y):
+    """Move a window (its frame's top-left) to x, y, even partly off the screen."""
+    xs = X()
+    xs.raise_window(wid)  # sets up the message sender; also brings it forward
+    # _NET_MOVERESIZE_WINDOW: gravity NorthWest (1) + x and y given (bits 8, 9), source = pager (2).
+    class CM(ctypes.Structure):
+        _fields_ = [("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("send_event", ctypes.c_int), ("display", ctypes.c_void_p),
+                    ("window", ctypes.c_ulong), ("message_type", ctypes.c_ulong), ("format", ctypes.c_int), ("l", ctypes.c_long * 5)]
+
+    class EV(ctypes.Union):
+        _fields_ = [("cm", CM), ("pad", ctypes.c_long * 24)]
+
+    e = EV()
+    e.cm.type, e.cm.send_event, e.cm.display, e.cm.window = 33, 1, xs.d, wid
+    e.cm.message_type, e.cm.format = xs.x.XInternAtom(xs.d, b"_NET_MOVERESIZE_WINDOW", 0), 32
+    e.cm.l[0], e.cm.l[1], e.cm.l[2] = 1 | (1 << 8) | (1 << 9) | (2 << 12), x, y
+    xs.x.XSendEvent(xs.d, xs.x.XDefaultRootWindow(xs.d), 0, (1 << 19) | (1 << 20), ctypes.byref(e))
+    xs.flush(0.3)
+
+
+def focus_game():
+    """Give Roblox the keyboard and pointer. Sober ignores the macro's mouse moves
+    until the pointer has entered its window and it has focus; until now that took
+    you moving the mouse over it."""
+    wid = windows().get("Sober")
+    if not wid:
+        return False
+    x, y, w, h = geometry(wid)
+    xs = X()
+    xs.raise_window(wid)
+    time.sleep(0.5)
+    # Into the game (left half, clear of the macro window) and a little wiggle. No
+    # click: on Roblox's home screen that could open another game.
+    cx, cy = x + w // 3, y + h // 2
+    for dx in (0, 40, -40, 20, 0):
+        xs.move(cx + dx, cy)
+        time.sleep(0.15)
+    return wid
+
+
+def follow_game(secs=300):
+    """After Start the macro often closes Roblox and opens it again to join the game:
+    focus each new Roblox window as it appears."""
+    seen = None
+    end = time.time() + secs
+    while time.time() < end:
+        wid = windows().get("Sober")
+        if wid and wid != seen:
+            time.sleep(3)
+            seen = focus_game() or seen
+            park_macro()
+        time.sleep(3)
+
+
+def park_macro():
+    """Put Revolution's window half off the right edge of the screen: its Start
+    button and status stay visible, and it covers less of the game."""
+    wid = windows().get("Revolution Macro")
+    if not wid:
+        return
+    sw, _ = screen_size()
+    x, y, w, h = geometry(wid)
+    if sw and w:
+        move_window(wid, sw - w // 2, y - 22 if y >= 22 else 0)
 
 
 def screen_size():
@@ -346,6 +413,7 @@ def start(c=None, press=False):
             # parks its window in a corner, and a window over the game breaks
             # its screen reading (hive claim, menus).
             X().raise_window(wid)
+            park_macro()
     if press or (started and c["autoMacro"]):
         press_start(c)
     return {}
@@ -398,6 +466,10 @@ def press_start(c):
             now = log_size()
             if now[0] != before[0] or now[1] - before[1] > 2000:
                 set_macroing(True)
+                # In the background, so the app's Restart button doesn't wait 5 minutes.
+                sctl("stop", "bss-follow")
+                sctl("reset-failed", "bss-follow")
+                sh(["systemd-run", "--user", "--unit=bss-follow", f"{BIN}/bss-ctl", "follow"])
                 return
         time.sleep(5)
     print("Pressed Start but the macro didn't begin; press it yourself.", file=sys.stderr)
@@ -819,6 +891,7 @@ COMMANDS = {
     "input": cmd_input, "install-file": cmd_install_file, "install-url": cmd_install_url, "remove": cmd_remove,
     "set-active": cmd_set_active, "config-set": cmd_config_set, "rev-get": cmd_rev_get, "rev-set": cmd_rev_set,
     "logs": cmd_logs, "boot": cmd_boot, "heartbeat": cmd_heartbeat,
+    "follow": lambda a: follow_game() or {},
 }
 
 if __name__ == "__main__":
