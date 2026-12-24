@@ -287,6 +287,38 @@ def macro_window(c):
     return "Revolution Macro" if c["activeMacro"] == REV else None
 
 
+def open_roblox():
+    """Open Roblox, retrying: right after the server boots Flatpak sometimes refuses
+    ("Extension ... GL.default has invalid merge-dirs") and works a few seconds later."""
+    for attempt in range(8):
+        if roblox_running():
+            return True
+        sctl("reset-failed", "bss-sober")
+        sh(["systemd-run", "--user", "--unit=bss-sober", "--setenv=DISPLAY=:1", "flatpak", "run", SOBER])
+        for _ in range(15):
+            time.sleep(1)
+            if not active("bss-sober"):
+                break  # it quit straight away: try again
+        else:
+            return True
+        time.sleep(10)
+    print("Roblox wouldn't open.", file=sys.stderr)
+    return False
+
+
+def dismiss_errors():
+    """Close the macro's error popups (at boot it can show a harmless 'failed to save
+    analytics.yaml'); they sit over its Start button."""
+    for _ in range(3):
+        wid = windows().get("Error")
+        if not wid:
+            return
+        X().raise_window(wid)
+        time.sleep(0.5)
+        X().combo("Return")
+        time.sleep(1)
+
+
 def start(c=None, press=False):
     c = c or load_cfg()
     sctl("start", "bss-desktop", "bss-openbox")
@@ -294,9 +326,7 @@ def start(c=None, press=False):
         if os.path.exists(f"{os.environ['XDG_RUNTIME_DIR']}/bss-vnc.sock"):
             break
         time.sleep(0.5)
-    if not roblox_running():
-        sctl("reset-failed", "bss-sober")
-        sh(["systemd-run", "--user", "--unit=bss-sober", "--setenv=DISPLAY=:1", "flatpak", "run", SOBER])
+    open_roblox()
     started = False
     if not active(MACRO_UNIT) and c["activeMacro"] in [x["id"] for x in apps()]:
         sctl("reset-failed", MACRO_UNIT)
@@ -348,6 +378,10 @@ def press_start(c):
         time.sleep(1)
     time.sleep(10)
     for attempt in range(3):
+        dismiss_errors()
+        if not roblox_running():
+            open_roblox()
+            time.sleep(20)
         wid = windows().get("Revolution Macro")
         if not wid:
             time.sleep(10)
@@ -508,7 +542,7 @@ Wants=bss-openbox.service
 Type=oneshot
 ExecStartPre=/bin/sleep 20
 ExecStart=%h/.local/bin/bss-ctl boot
-TimeoutStartSec=600
+TimeoutStartSec=900
 
 [Install]
 WantedBy=default.target
